@@ -1,0 +1,543 @@
+/*
+  Tablet dispenser v2 firmware, phone-app version (replaces the Blynk version).
+  Board: v2 Wi-Fi board (ESP32-C3-WROOM-02-N4). Arduino: board "ESP32C3 Dev Module" (esp32 core 3.x),
+  USB CDC On Boot: Enabled, Partition Scheme: "Huge APP (3MB No OTA/1MB SPIFFS)".
+  Libraries: RTClib (Adafruit), ArduinoJson (Benoit Blanchon, v7).
+  Nothing to fill in: Wi-Fi and the app account are sent from the phone app over Bluetooth.
+
+  Front button (only power and pairing):
+    - hold 3 s            = power on / power off. Off = deep sleep, no doses, only the button wakes it.
+    - short press         = pairing mode for 5 minutes (Bluetooth on, LED blinks once a second).
+                            While pairing it also syncs with the app every 30 s, so app commands act at once.
+                            Short press again ends pairing early.
+  Everything else (drop now, refilled, dose interval, name) is done in the app.
+
+  Dosing (as before): one tablet every DOSE interval (default 30 days) counted from the last drop.
+  The due time is kept in flash and the DS3231 keeps time, so a battery change doesn't reset it.
+
+  Cloud: Firebase Realtime Database (your own free Firebase project), REST over HTTPS.
+    /users/<uid>/devices/<id>/state   written by the dispenser on every check-in
+    /users/<uid>/devices/<id>/cmd     written by the app: drop, refill, interval_days, checkin_hours, name
+  The dispenser checks in every CHECKIN hours (default 6, set in the app), when a dose drops,
+  and every 30 s while in pairing mode.
+
+  LED: 2 blinks = powered on, 1 long = powered off, 1 short flash = "I'm off" (button pressed while off),
+       1 blink a second = pairing, 3 fast = Wi-Fi + account OK, 6 fast = setup failed, 5 fast at start = clock missing.
+
+  UNTESTED on hardware. Bench test by setting the dose interval to 1 day in the app, or DOSE_TEST_MINUTES below.
+*/
+#include <Arduino.h>
+#include <Wire.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <RTClib.h>
+#include <ArduinoJson.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLE2902.h>
+#include <esp_sleep.h>
+#include <esp_mac.h>
+#include <driver/gpio.h>
+#include <time.h>
+
+#define FW_VERSION "app-1.0.0"
+
+// ---------------- settings ----------------
+const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
+const uint8_t  SLOTS = 12;                  // tablets the magazine holds
+const float    STEPS_PER_REV = 2048.0;
+const uint16_t STEP_MS = 8;
+const float    LOW_BATT_V = 5.0;
+const float    DIVIDER = (1000.0 + 330.0) / 330.0;
+const uint32_t WIFI_TIMEOUT_MS = 15000;
+const uint32_t PAIR_MS = 5UL * 60UL * 1000UL;
+const uint32_t PAIR_SYNC_MS = 30000;
+const uint32_t HOLD_MS = 3000;
+
+// ---------------- pins (pcb_wifi/board.py) ----------------
+const uint8_t PIN_SDA = 0, PIN_SCL = 8;
+const uint8_t PIN_BUTTON = 2;               // plug J3 (BUTTON) to GND, 100k pull-up; wakes from deep sleep
+const uint8_t PIN_HOME = 1;                 // plug J6 (HOME NO,COM), 100k pull-up: HIGH at home
+const uint8_t PIN_BATT = 3;                 // 1M / 330k divider
+const uint8_t PIN_AIN1 = 4, PIN_BIN1 = 5, PIN_AIN2 = 6, PIN_BIN2 = 7;   // ULN2003 IN1..IN4
+const uint8_t PIN_LED = 10;
+const uint8_t PIN_RTC_PWR = 20;
+
+// ---------------- BLE (must match the app: lib/ble.dart) ----------------
+#define BLE_SERVICE "6e1a0001-7d3c-4f5b-9a20-d15c0ffee001"
+#define BLE_CONFIG  "6e1a0002-7d3c-4f5b-9a20-d15c0ffee001"   // write: "key=value", "key+=more", "save", "drop", "refill=N", "exit"
+#define BLE_INFO    "6e1a0003-7d3c-4f5b-9a20-d15c0ffee001"   // read/notify: JSON status
+
+// ---------------- state (flash) ----------------
+Preferences prefs;
+uint8_t  dosesGiven = 0, fault = 0, powered = 1;
+uint32_t nextDue = 0, lastDrop = 0;
+uint16_t intervalDays = 30;
+uint8_t  checkinHours = 6;
+String   cfgSsid, cfgPass, cfgKey, cfgDb, cfgTok, cfgUid, cfgName;
+String   devId;
+const uint32_t TIME_MIN = 1767225600UL;     // 2026-01-01
+
+RTC_DS3231 rtc;
+bool rtcOk = false;
+int8_t phase = 0;
+long posSteps = 0;
+
+void loadState() {
+  prefs.begin("disp", false);
+  dosesGiven = prefs.getUChar("doses", 0);
+  fault = prefs.getUChar("fault", 0);
+  nextDue = prefs.getULong("due", 0);
+  lastDrop = prefs.getULong("last", 0);
+  powered = prefs.getUChar("pwr", 1);
+  intervalDays = prefs.getUShort("ivl", 30);
+  checkinHours = prefs.getUChar("chk", 6);
+  cfgSsid = prefs.getString("ssid", ""); cfgPass = prefs.getString("pass", "");
+  cfgKey = prefs.getString("key", "");   cfgDb = prefs.getString("db", "");
+  cfgTok = prefs.getString("tok", "");   cfgUid = prefs.getString("uid", "");
+  cfgName = prefs.getString("name", "Dispenser");
+}
+void saveState() {
+  prefs.putUChar("doses", dosesGiven); prefs.putUChar("fault", fault);
+  prefs.putULong("due", nextDue); prefs.putULong("last", lastDrop); prefs.putUChar("pwr", powered);
+  prefs.putUShort("ivl", intervalDays); prefs.putUChar("chk", checkinHours);
+}
+void saveConfig() {
+  prefs.putString("ssid", cfgSsid); prefs.putString("pass", cfgPass);
+  prefs.putString("key", cfgKey);   prefs.putString("db", cfgDb);
+  prefs.putString("tok", cfgTok);   prefs.putString("uid", cfgUid);
+  prefs.putString("name", cfgName);
+}
+bool configured() { return cfgSsid.length() && cfgKey.length() && cfgDb.length() && cfgTok.length() && cfgUid.length(); }
+
+void blink(uint8_t n, uint16_t on = 60, uint16_t off = 200) {
+  for (uint8_t i = 0; i < n; i++) { digitalWrite(PIN_LED, HIGH); delay(on); digitalWrite(PIN_LED, LOW); delay(off); }
+}
+
+float batteryVolts() {
+  analogSetPinAttenuation(PIN_BATT, ADC_11db);
+  uint32_t mv = 0;
+  for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(PIN_BATT);
+  return mv / 8.0 / 1000.0 * DIVIDER;
+}
+
+// ---- clock: runs on its backup pin (3.3 V rail) while we sleep; VCC only while awake ----
+void rtcOn()  { pinMode(PIN_RTC_PWR, OUTPUT); digitalWrite(PIN_RTC_PWR, HIGH); delay(5); Wire.begin(PIN_SDA, PIN_SCL); }
+void rtcOff() { Wire.end(); digitalWrite(PIN_RTC_PWR, LOW); }
+uint32_t nowUnix() { return rtcOk ? rtc.now().unixtime() : 0; }
+
+uint32_t intervalSecs() { return DOSE_TEST_MINUTES > 0 ? 60UL * DOSE_TEST_MINUTES : 86400UL * intervalDays; }
+
+void scheduleNext(bool afterDrop) {
+  uint32_t n = nowUnix();
+  if (n < TIME_MIN) return;                 // no valid time yet: wait for the internet clock
+  uint32_t interval = intervalSecs();
+  bool valid = nextDue >= TIME_MIN && nextDue <= n + interval + 86400UL;
+  if (afterDrop || !valid) nextDue = n + interval;
+  else if (nextDue <= n + 60) nextDue = n + 120;   // came due while off or the batteries were out
+  saveState();
+}
+
+// interval changed in the app: count from the last drop (or from now if there wasn't one)
+void rescheduleForInterval() {
+  uint32_t n = nowUnix();
+  if (n < TIME_MIN) return;
+  uint32_t base = lastDrop >= TIME_MIN ? lastDrop : n;
+  nextDue = base + intervalSecs();
+  if (nextDue <= n + 60) nextDue = n + 120;
+  saveState();
+}
+
+// ---------------- motor (as before) ----------------
+const long HALF_TURN = lround(STEPS_PER_REV / 2);
+const float PARK_DEG = 12.0;
+const long DROP_POS = HALF_TURN + lround(STEPS_PER_REV * PARK_DEG / 360.0);
+const long HOME_WINDOW = lround(STEPS_PER_REV / 12);
+
+bool atHome() { return digitalRead(PIN_HOME) == HIGH; }
+
+void coils(int8_t p) {
+  static const uint8_t a1[4] = {1, 0, 0, 1}, a2[4] = {0, 1, 1, 0};
+  static const uint8_t b1[4] = {1, 1, 0, 0}, b2[4] = {0, 0, 1, 1};
+  digitalWrite(PIN_AIN1, a1[p]); digitalWrite(PIN_AIN2, a2[p]);
+  digitalWrite(PIN_BIN1, b1[p]); digitalWrite(PIN_BIN2, b2[p]);
+}
+void motorOn()  { coils(phase); delay(20); }
+void motorOff() { digitalWrite(PIN_AIN1, LOW); digitalWrite(PIN_AIN2, LOW); digitalWrite(PIN_BIN1, LOW); digitalWrite(PIN_BIN2, LOW); }
+void stepOnce(int8_t dir) { phase = (phase + (dir > 0 ? 1 : 3)) & 3; coils(phase); posSteps += dir; delay(STEP_MS); }
+bool homeForward(long maxSteps) {
+  for (long i = 0; i < maxSteps; i++) {
+    if (atHome()) { stepOnce(1); stepOnce(1); posSteps = 0; return true; }
+    stepOnce(1);
+  }
+  return false;
+}
+void moveTo(long target) { while (posSteps != target) stepOnce(target > posSteps ? 1 : -1); }
+
+bool dispense() {
+  if (dosesGiven >= SLOTS) return false;
+  motorOn();
+  if (!atHome() && !homeForward(HOME_WINDOW)) { motorOff(); fault = 3; saveState(); return false; }
+  posSteps = 0;
+  moveTo(DROP_POS);
+  delay(800);
+  moveTo(2 * HALF_TURN - HOME_WINDOW);
+  bool homed = homeForward(2 * HOME_WINDOW);
+  motorOff();
+  dosesGiven++;
+  fault = homed ? 0 : 3;
+  lastDrop = nowUnix();
+  saveState();
+  return homed;
+}
+
+void refilled(uint8_t loaded) {
+  if (loaded > SLOTS) loaded = SLOTS;
+  motorOn(); bool ok = atHome() || homeForward(HOME_WINDOW); motorOff();
+  dosesGiven = SLOTS - loaded; fault = ok ? 0 : 3;
+  scheduleNext(false);
+}
+
+bool doseDue() { return powered && rtcOk && nextDue >= TIME_MIN && nowUnix() + 60 >= nextDue && dosesGiven < SLOTS; }
+bool doseIfDue() { if (!doseDue()) return false; dispense(); scheduleNext(true); return true; }
+
+// ---------------- Wi-Fi ----------------
+bool wifiUp() {
+  if (WiFi.status() == WL_CONNECTED) return true;
+  if (!cfgSsid.length()) return false;
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(cfgSsid.c_str(), cfgPass.c_str());
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < WIFI_TIMEOUT_MS) delay(100);
+  return WiFi.status() == WL_CONNECTED;
+}
+void wifiDown() { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); }
+
+void syncTime() {                           // NTP -> DS3231 if it's off by more than 2 s
+  configTime(0, 0, "pool.ntp.org", "time.google.com");
+  struct tm t; if (!getLocalTime(&t, 5000)) return;
+  time_t n = time(nullptr);
+  if (rtcOk && n > (time_t)TIME_MIN && labs((long)(n - (time_t)nowUnix())) > 2) rtc.adjust(DateTime((uint32_t)n));
+  if (nextDue < TIME_MIN) scheduleNext(false);   // first time we know the date
+}
+
+// ---------------- Firebase (REST) ----------------
+String idToken;
+uint32_t idTokenAt = 0;
+
+int httpCall(const char *method, const String &url, const String &body, String *out, const char *ctype = "application/json") {
+  WiFiClientSecure c; c.setInsecure();      // no certificate check (keeps it simple on a home network)
+  HTTPClient h; h.setTimeout(10000);
+  if (!h.begin(c, url)) return -1;
+  if (body.length()) h.addHeader("Content-Type", ctype);
+  int code = h.sendRequest(method, body);
+  if (out) *out = code > 0 ? h.getString() : "";
+  h.end();
+  return code;
+}
+
+// swaps the long-lived refresh token (sent by the app) for a 1-hour ID token
+bool getToken() {
+  if (idToken.length() && millis() - idTokenAt < 50UL * 60UL * 1000UL) return true;
+  String out;
+  int code = httpCall("POST", "https://securetoken.googleapis.com/v1/token?key=" + cfgKey,
+                      "grant_type=refresh_token&refresh_token=" + cfgTok, &out, "application/x-www-form-urlencoded");
+  if (code != 200) return false;
+  JsonDocument d;
+  if (deserializeJson(d, out)) return false;
+  idToken = d["id_token"].as<String>();
+  String rt = d["refresh_token"].as<String>();
+  if (rt.length() > 20 && rt != cfgTok) { cfgTok = rt; prefs.putString("tok", cfgTok); }
+  idTokenAt = millis();
+  return idToken.length() > 20;
+}
+
+String devUrl(const String &sub) {
+  String db = cfgDb; while (db.endsWith("/")) db.remove(db.length() - 1);
+  return db + "/users/" + cfgUid + "/devices/" + devId + sub + ".json?auth=" + idToken;
+}
+
+String statusText() {
+  if (!powered) return "Off";
+  if (fault) return "Jam";
+  if (dosesGiven >= SLOTS) return "Empty";
+  if (batteryVolts() < LOW_BATT_V) return "Low battery";
+  return "OK";
+}
+
+bool reportState() {
+  JsonDocument d;
+  d["name"] = cfgName;
+  d["left"] = SLOTS - dosesGiven;
+  d["slots"] = SLOTS;
+  d["battery_v"] = round(batteryVolts() * 100) / 100.0;
+  d["status"] = statusText();
+  d["fault"] = fault;
+  d["on"] = powered ? true : false;
+  d["next_due"] = nextDue;
+  d["last_drop"] = lastDrop;
+  d["device_time"] = nowUnix();
+  d["interval_days"] = intervalDays;
+  d["checkin_hours"] = checkinHours;
+  d["fw"] = FW_VERSION;
+  d["rssi"] = WiFi.RSSI();
+  d["last_seen"][".sv"] = "timestamp";      // server time in ms
+  String body; serializeJson(d, body);
+  return httpCall("PUT", devUrl("/state"), body, nullptr) == 200;
+}
+
+void delCmd(const char *k) { httpCall("DELETE", devUrl(String("/cmd/") + k), "", nullptr); }
+
+// returns true if something was done
+bool handleCommands() {
+  String out;
+  if (httpCall("GET", devUrl("/cmd"), "", &out) != 200) return false;
+  if (out == "null" || !out.length()) return false;
+  JsonDocument d;
+  if (deserializeJson(d, out)) return false;
+  bool did = false;
+  if (!d["name"].isNull()) { cfgName = d["name"].as<String>().substring(0, 40); prefs.putString("name", cfgName); delCmd("name"); did = true; }
+  if (!d["interval_days"].isNull()) {
+    int v = d["interval_days"].as<int>(); if (v >= 1 && v <= 120) { intervalDays = v; rescheduleForInterval(); }
+    delCmd("interval_days"); did = true;
+  }
+  if (!d["checkin_hours"].isNull()) {
+    int v = d["checkin_hours"].as<int>(); if (v >= 1 && v <= 24) { checkinHours = v; saveState(); }
+    delCmd("checkin_hours"); did = true;
+  }
+  if (!d["refill"].isNull()) { int n = d["refill"].as<int>(); delCmd("refill"); refilled(n < 0 ? 0 : n); did = true; }
+  if (!d["drop"].isNull()) {            // delete first so a reset mid-drop can't repeat it
+    delCmd("drop");
+    if (powered && dispense()) scheduleNext(true);
+    did = true;
+  }
+  return did;
+}
+
+// one sync with the app. Leaves Wi-Fi up if keepWifi.
+bool cloudSync(bool keepWifi) {
+  if (!configured()) return false;
+  bool ok = false;
+  if (wifiUp()) {
+    syncTime();
+    if (getToken()) {
+      if (powered) handleCommands();
+      ok = reportState();
+    }
+  }
+  if (!keepWifi) wifiDown();
+  return ok;
+}
+
+// ---------------- BLE pairing ----------------
+QueueHandle_t bleQ;
+struct BleMsg { char s[256]; };
+BLECharacteristic *infoChar = nullptr;
+volatile bool bleConnected = false;
+String lastResult = "";
+
+class CfgCb : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *c) override {
+    String v = c->getValue();
+    BleMsg m; size_t n = v.length() < sizeof m.s - 1 ? v.length() : sizeof m.s - 1;
+    memcpy(m.s, v.c_str(), n); m.s[n] = 0;
+    xQueueSend(bleQ, &m, 0);
+  }
+};
+class SrvCb : public BLEServerCallbacks {
+  void onConnect(BLEServer *) override { bleConnected = true; }
+  void onDisconnect(BLEServer *s) override { bleConnected = false; s->startAdvertising(); }
+};
+
+String infoJson() {
+  JsonDocument d;
+  d["id"] = devId; d["name"] = cfgName; d["fw"] = FW_VERSION;
+  d["left"] = SLOTS - dosesGiven; d["slots"] = SLOTS; d["fault"] = fault;
+  d["battery_v"] = round(batteryVolts() * 100) / 100.0;
+  d["wifi"] = cfgSsid; d["paired"] = configured(); d["result"] = lastResult;
+  String s; serializeJson(d, s); return s;
+}
+void pushInfo() { if (!infoChar) return; infoChar->setValue(infoJson().c_str()); if (bleConnected) infoChar->notify(); }
+
+void bleStart() {
+  bleQ = xQueueCreate(24, sizeof(BleMsg));
+  String name = "Dispenser-" + devId.substring(devId.length() - 4);
+  BLEDevice::init(name.c_str());
+  BLEDevice::setMTU(517);
+  BLEServer *srv = BLEDevice::createServer();
+  srv->setCallbacks(new SrvCb());
+  BLEService *svc = srv->createService(BLE_SERVICE);
+  BLECharacteristic *cfg = svc->createCharacteristic(BLE_CONFIG, BLECharacteristic::PROPERTY_WRITE);
+  cfg->setCallbacks(new CfgCb());
+  infoChar = svc->createCharacteristic(BLE_INFO, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+  infoChar->addDescriptor(new BLE2902());
+  infoChar->setValue(infoJson().c_str());
+  svc->start();
+  BLEAdvertising *adv = BLEDevice::getAdvertising();
+  adv->addServiceUUID(BLE_SERVICE);
+  adv->setScanResponse(true);
+  BLEDevice::startAdvertising();
+}
+void bleStop() { BLEDevice::deinit(false); infoChar = nullptr; }
+
+String *cfgField(const String &k) {
+  if (k == "ssid") return &cfgSsid; if (k == "pass") return &cfgPass; if (k == "key") return &cfgKey;
+  if (k == "db") return &cfgDb; if (k == "tok") return &cfgTok; if (k == "uid") return &cfgUid;
+  if (k == "name") return &cfgName; return nullptr;
+}
+
+// returns false when pairing should end
+bool handleBle(const String &m, bool &wifiKeep) {
+  if (m == "exit") return false;
+  if (m == "save") {
+    saveConfig(); idToken = ""; wifiDown();
+    lastResult = "testing"; pushInfo();
+    if (!wifiUp()) lastResult = "wifi_failed";
+    else if (!getToken()) lastResult = "account_failed";
+    else { syncTime(); lastResult = reportState() ? "ok" : "database_failed"; }
+    wifiKeep = lastResult == "ok";
+    blink(lastResult == "ok" ? 3 : 6, 60, 80);
+    pushInfo();
+    return true;
+  }
+  if (m == "drop") { if (dispense()) scheduleNext(true); pushInfo(); return true; }
+  if (m.startsWith("refill=")) { refilled(m.substring(7).toInt()); pushInfo(); return true; }
+  if (m == "forget") {                       // wipe Wi-Fi + account (doses and schedule are kept)
+    cfgSsid = cfgPass = cfgKey = cfgDb = cfgTok = cfgUid = ""; saveConfig(); lastResult = "forgotten"; pushInfo(); return true;
+  }
+  int eq = m.indexOf('=');
+  if (eq > 0) {
+    bool append = m[eq - 1] == '+';
+    String k = m.substring(0, append ? eq - 1 : eq);
+    String *f = cfgField(k);
+    if (f) { if (append) *f += m.substring(eq + 1); else *f = m.substring(eq + 1); }
+  }
+  return true;
+}
+
+// returns true if the user asked to power off (held the button 3 s)
+bool pairingMode() {
+  bleStart();
+  uint32_t t0 = millis(), lastSync = 0, ledT = 0;
+  bool wifiKeep = false, powerOff = false;
+  if (configured()) { wifiKeep = cloudSync(true); lastSync = millis(); }
+  while (millis() - t0 < PAIR_MS) {
+    // LED: short flash once a second
+    uint32_t ph = (millis() - ledT) % 1000; digitalWrite(PIN_LED, ph < 80 ? HIGH : LOW);
+    BleMsg m;
+    if (xQueueReceive(bleQ, &m, 0) == pdTRUE) { t0 = millis(); if (!handleBle(String(m.s), wifiKeep)) break; }
+    if (digitalRead(PIN_BUTTON) == LOW) {
+      uint32_t p0 = millis();
+      while (digitalRead(PIN_BUTTON) == LOW && millis() - p0 < HOLD_MS) delay(5);
+      uint32_t held = millis() - p0;
+      if (held >= HOLD_MS) { powerOff = true; break; }
+      if (held > 40) break;                  // short press: end pairing
+    }
+    if (wifiKeep && millis() - lastSync > PAIR_SYNC_MS) {
+      cloudSync(true); lastSync = millis();
+      if (WiFi.status() != WL_CONNECTED) wifiKeep = false;
+      pushInfo();
+    }
+    if (doseIfDue()) { if (wifiKeep) cloudSync(true); pushInfo(); }
+    delay(10);
+  }
+  digitalWrite(PIN_LED, LOW);
+  bleStop();
+  wifiDown();
+  return powerOff;
+}
+
+// ---------------- sleep ----------------
+const gpio_num_t HELD[] = {GPIO_NUM_4, GPIO_NUM_5, GPIO_NUM_6, GPIO_NUM_7, GPIO_NUM_10, GPIO_NUM_20};
+
+void goSleep(uint32_t secs) {               // secs 0 = button only
+  rtcOff();
+  motorOff();
+  digitalWrite(PIN_LED, LOW);
+  for (auto g : HELD) gpio_hold_en(g);      // keep motor, LED and clock power LOW while asleep
+  gpio_deep_sleep_hold_en();
+  while (digitalRead(PIN_BUTTON) == LOW) delay(10);   // don't wake straight back up on a held button
+  delay(50);
+  if (secs) esp_sleep_enable_timer_wakeup((uint64_t)secs * 1000000ULL);
+  esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_BUTTON, ESP_GPIO_WAKEUP_GPIO_LOW);
+  esp_deep_sleep_start();
+}
+
+void sleepUntilNext() {
+  if (!powered) goSleep(0);
+  uint32_t n = nowUnix();
+  uint32_t s = (uint32_t)checkinHours * 3600UL;
+  if (n >= TIME_MIN && nextDue > n && nextDue - n < s) s = nextDue - n + 2;
+  if (s < 30) s = 30;
+  goSleep(s);
+}
+
+// button pressed at wake: returns ms held (stops at HOLD_MS and lights the LED as feedback)
+uint32_t pressLength() {
+  uint32_t t0 = millis();
+  while (digitalRead(PIN_BUTTON) == LOW) {
+    if (millis() - t0 >= HOLD_MS) { digitalWrite(PIN_LED, HIGH); return HOLD_MS; }
+    delay(5);
+  }
+  return millis() - t0;
+}
+
+void powerOn() {
+  powered = 1; saveState();
+  digitalWrite(PIN_LED, LOW); delay(300); blink(2, 150, 150);
+  scheduleNext(false);                      // a dose that came due while off drops 2 minutes later
+}
+void powerOff() {
+  powered = 0; saveState();
+  digitalWrite(PIN_LED, HIGH); delay(1000); digitalWrite(PIN_LED, LOW);
+  cloudSync(false);                         // tell the app it's off
+  goSleep(0);
+}
+
+void setup() {
+  for (auto g : HELD) gpio_hold_dis(g);
+  pinMode(PIN_AIN1, OUTPUT); pinMode(PIN_AIN2, OUTPUT); pinMode(PIN_BIN1, OUTPUT); pinMode(PIN_BIN2, OUTPUT);
+  motorOff();
+  pinMode(PIN_LED, OUTPUT);
+  pinMode(PIN_BUTTON, INPUT);               // external 100k pull-up
+  pinMode(PIN_HOME, INPUT);                 // external 100k pull-up
+  uint8_t mac[6]; esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char id[20]; snprintf(id, sizeof id, "disp-%02x%02x%02x", mac[3], mac[4], mac[5]);
+  devId = id;
+  loadState();
+  rtcOn();
+  rtcOk = rtc.begin();
+  if (!rtcOk) blink(5, 50, 50);
+
+  esp_sleep_wakeup_cause_t why = esp_sleep_get_wakeup_cause();
+  bool pairing = false;
+
+  if (why == ESP_SLEEP_WAKEUP_GPIO) {
+    uint32_t p = pressLength();
+    if (!powered) {
+      if (p >= HOLD_MS) powerOn();
+      else { blink(1, 15, 0); goSleep(0); }  // still off
+    } else {
+      if (p >= HOLD_MS) powerOff();          // never returns
+      if (p > 40) pairing = true;
+    }
+  } else if (why == ESP_SLEEP_WAKEUP_TIMER) {
+    if (!powered) goSleep(0);
+  } else {                                   // batteries in, USB, reset: always comes up ON
+    powered = 1; saveState();
+    blink(2, 100, 100);
+    if (rtcOk) { rtc.disable32K(); rtc.writeSqwPinMode(DS3231_OFF); }
+    scheduleNext(false);
+    if (!configured()) pairing = true;       // brand new: wait for the app
+  }
+
+  doseIfDue();
+  if (pairing) { if (pairingMode()) powerOff(); }
+  else cloudSync(false);
+  doseIfDue();
+  sleepUntilNext();
+}
+
+void loop() {}

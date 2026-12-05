@@ -1,0 +1,91 @@
+# Builds the Android app (APK) and the dispenser firmware on every push,
+# and puts both on the "latest" release so you can download them from your phone or PC.
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Signing key (same key every build so updates install over the old app)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/dispenser-release.jks
+            printf "storePassword=%s\nkeyPassword=%s\nkeyAlias=dispenser\nstoreFile=dispenser-release.jks\n" "$KEY_PASSWORD" "$KEY_PASSWORD" > android/key.properties
+          else
+            echo "No signing secrets: using the debug key"
+          fi
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk ../TabletDispenser.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: TabletDispenser.apk
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 core and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install RTClib ArduinoJson
+      - name: Compile
+        run: |
+          arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app" \
+            --export-binaries --warnings default firmware/tablet_dispenser_app
+          ls -R firmware/tablet_dispenser_app/build
+          cp firmware/tablet_dispenser_app/build/*/tablet_dispenser_app.ino.merged.bin dispenser_firmware_full.bin
+          cp firmware/tablet_dispenser_app/build/*/tablet_dispenser_app.ino.bin dispenser_firmware_app_only.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: dispenser_firmware_*.bin
+
+  release:
+    needs: [app, firmware]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          prerelease: false
+          make_latest: true
+          body: |
+            TabletDispenser.apk: open this on your Android phone to install or update the app.
+            dispenser_firmware_full.bin: flash at address 0x0 with the Espressif web flasher (see SETUP.md).
+          files: out/*

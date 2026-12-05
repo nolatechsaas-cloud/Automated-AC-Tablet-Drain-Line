@@ -1,0 +1,4 @@
+app/android/key.properties
+app/android/app/*.jks
+*.jks
+build/

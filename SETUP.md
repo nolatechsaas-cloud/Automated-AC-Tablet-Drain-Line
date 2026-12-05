@@ -1,0 +1,128 @@
+# Tablet Dispenser app: setup
+
+Your own Android app for the v2 Wi-Fi dispenser. It replaces Blynk.
+
+- **App** (`app/`, Flutter): shows each dispenser (tablets left, battery, next dose, last drop),
+  lets you **Drop now**, mark **Refilled**, change the **dose interval**, **check-in time** and **name**,
+  adds new dispensers over **Bluetooth**, and sends phone notifications (tablet dropped, 2 left, empty,
+  jam, low battery, stopped checking in).
+- **Cloud**: your own free **Firebase** project (Spark plan, no card). Only your account can read or write your data.
+- **Firmware** (`firmware/tablet_dispenser_app/`): no passwords in the code. Wi-Fi and your account are sent from the app.
+
+![home](docs/screenshot_home.png) ![device](docs/screenshot_device.png)
+
+## How it fits together
+
+```
+ phone app  --(HTTPS)-->  Firebase Realtime Database  <--(HTTPS, every 6 h)--  dispenser
+     \__________________ Bluetooth, only while pairing ___________________/
+```
+
+The dispenser sleeps to save the AAs and checks in every 6 hours (1 to 24, set in the app).
+So **Drop now / Refilled / settings run at the next check-in**. To make it happen right away,
+**short-press the front button**: it syncs at once and then every 30 s for 5 minutes.
+
+## The front button (only power and pairing)
+
+| Do this | What happens | Light |
+|---|---|---|
+| Hold 3 s while on | Turns **off** (deep sleep, no doses, only the button wakes it). The app shows "Off". | 1 long |
+| Hold 3 s while off | Turns **on**. A dose that came due while it was off drops 2 minutes later. | 2 blinks |
+| Short press while on | **Pairing mode** for 5 minutes, and syncs with the app now | blinks once a second |
+| Short press while pairing | Ends pairing early | stops |
+| Short press while off | Nothing (it's off) | 1 tiny flash |
+
+Putting batteries in always turns it on. A brand-new dispenser (never paired) goes straight into pairing mode.
+Other lights: 3 fast = Wi-Fi + account OK, 6 fast = setup failed, 5 fast at start = clock chip not found.
+
+---
+
+## 1. Make your Firebase project (once, about 10 minutes, on a computer)
+
+1. Go to **console.firebase.google.com**, sign in with a Google account, **Create a project**
+   (any name, e.g. `tablet-dispenser`). Google Analytics: off.
+2. **Build > Authentication > Get started > Sign-in method > Email/Password > Enable > Save.**
+3. **Build > Realtime Database > Create database**, pick the location nearest you, start in **locked mode**.
+4. In the database, open the **Rules** tab, replace everything with the contents of
+   [`database.rules.json`](database.rules.json), **Publish**.
+5. Copy the **database URL** shown at the top of the Data tab
+   (like `https://tablet-dispenser-default-rtdb.firebaseio.com`).
+6. **Project settings** (gear icon) **> General > Web API Key**: copy it (starts with `AIza`).
+   If it says there is no API key yet, click **Add app > Web (</>)**, any nickname, Register; the key appears.
+
+Keep these two values for step 3.
+
+## 2. Install the app on your phone
+
+- **Built by GitHub**: open the repo's **Releases > Latest build** on your phone, tap `TabletDispenser.apk`.
+  Android asks to allow installs from your browser: allow it, then **Install**.
+  A new build installs over the old one and keeps your sign-in.
+- Or build it yourself: install Flutter, then `cd app && flutter build apk --release`.
+
+## 3. First start of the app
+
+1. Paste the **Web API key** and **database URL**.
+2. Type your email and a password, tap **Create account (first time)**. Next time use **Sign in**.
+3. Allow notifications when asked.
+
+## 4. Put the new firmware on the board (once)
+
+Batteries **out** first (board limit: never USB and AAs together). Lower the bottom cover tray, plug USB-C into the board.
+
+**Easiest, no Arduino install** (Chrome or Edge on a PC):
+1. Download `dispenser_firmware_full.bin` from the same **Latest build** release.
+2. Open **https://espressif.github.io/esptool-js/**, Baudrate 460800, **Connect**, pick the USB serial port.
+3. Flash Address `0x0`, choose the .bin file, **Program**. When it's done, unplug USB.
+4. If Connect can't find the board: unplug, hold the board's **BOOT** button, plug USB in, release, try again.
+
+**Arduino IDE instead**: install "esp32 by Espressif" (Boards Manager) and the libraries **RTClib** and
+**ArduinoJson** (Library Manager). Board **ESP32C3 Dev Module**, **USB CDC On Boot: Enabled**,
+**Partition Scheme: Huge APP (3MB No OTA/1MB SPIFFS)**. Open `firmware/tablet_dispenser_app/tablet_dispenser_app.ino`, Upload.
+
+## 5. Add the dispenser in the app
+
+1. Batteries in. A new dispenser starts blinking once a second by itself (pairing).
+   Already set up? Short-press the front button.
+2. App: **Add dispenser**, allow Bluetooth. Tap the `Dispenser-xxxx` that shows up.
+3. Give it a name, type your **2.4 GHz** Wi-Fi name and password, **Connect dispenser**.
+   It joins Wi-Fi, signs in and checks in (about 20 s). Three fast blinks = done.
+4. Optional: **Test drop** while still connected. Then **Done**.
+5. Load the magazine and tap **Refilled** (choose how many tablets you loaded).
+
+Changing Wi-Fi later: short-press the button and do **Add dispenser** again. Same dispenser, same data.
+
+---
+
+## Good to know
+
+- **Dosing**: one tablet every 30 days (1 to 90, set in the app) counted from the last drop.
+  The schedule is kept in flash and the clock chip keeps time, so a battery swap doesn't reset it.
+  Changing the interval counts from the last drop.
+- **Notifications** come from the app checking Firebase about once an hour in the background,
+  so they can arrive up to an hour (plus the dispenser's check-in time) after the event.
+  If you don't get any, check that Android battery saving isn't restricting the app
+  (Settings > Apps > Dispenser > Battery > Unrestricted).
+- **Battery %** is an estimate for 4 x AA (6.2 V full, 5.0 V = low).
+- **Cost**: Firebase Spark plan is free. The dispenser uses a few KB a day.
+- **Security**: the dispenser stores your app sign-in (a Firebase refresh token, not your password).
+  Changing your password in Firebase cancels it; then pair the dispenser again.
+  HTTPS from the dispenser doesn't check certificates (keeps it simple on a home network).
+- **Licence note**: the Bluetooth library (flutter_blue_plus) is free for personal use. If you ever sell
+  these, it needs their commercial licence, or a swap to another Bluetooth library.
+
+## Data layout (for reference)
+
+```
+/users/<your uid>/devices/<disp-xxxxxx>/
+    state   written by the dispenser: name, left, slots, battery_v, status (OK, Low battery, Empty, Jam, Off),
+            fault, on, next_due, last_drop, device_time (unix s), interval_days, checkin_hours, fw, rssi, last_seen (ms)
+    cmd     written by the app, removed by the dispenser when done:
+            drop, refill (tablets loaded), interval_days, checkin_hours, name
+```
+
+Bluetooth (pairing only): service `6e1a0001-7d3c-4f5b-9a20-d15c0ffee001`;
+write `...0002` with `key=value` lines (`ssid`, `pass`, `name`, `key`, `db`, `uid`, `tok`, long values continue with `key+=`),
+then `save`; also `drop`, `refill=N`, `forget`, `exit`. Read/notify `...0003` = JSON status with `result`.
+
+**Untested on hardware**: the firmware has not run on the real board yet (the board is on its way).
+Bench-test with the dose interval set to 1 day first.
