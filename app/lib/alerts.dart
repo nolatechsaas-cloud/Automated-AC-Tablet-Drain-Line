@@ -83,7 +83,7 @@ Future<void> checkAndNotify({List<Device>? list}) async {
     if (d.status != prev['status']) {
       switch (d.status) {
         case 'Jam':
-          await _show(id + 1, '${d.name}: jammed', "The disc didn't get back home. Check the magazine.");
+          await _show(id + 1, '${d.name}: jammed', "The carousel didn't get back home. Check for a stuck tablet.");
         case 'Empty':
           await _show(id + 2, '${d.name}: empty', 'Out of tablets. Refill it and tap Refilled.');
         case 'Low battery':

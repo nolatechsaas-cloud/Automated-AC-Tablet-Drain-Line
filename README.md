@@ -87,7 +87,7 @@ Batteries **out** first (board limit: never USB and AAs together). Lower the bot
 3. Give it a name, type your **2.4 GHz** Wi-Fi name and password, **Connect dispenser**.
    It joins Wi-Fi, signs in and checks in (about 20 s). Three fast blinks = done.
 4. Optional: **Test drop** while still connected. Then **Done**.
-5. Load the magazine and tap **Refilled** (choose how many tablets you loaded).
+5. Load the carousel (up to 9 tablets) and tap **Refilled** (choose how many tablets you loaded).
 
 Changing Wi-Fi later: short-press the button and do **Add dispenser** again. Same dispenser, same data.
 

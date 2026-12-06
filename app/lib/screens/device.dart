@@ -199,7 +199,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
                 ]),
                 if (d.status == 'Jam')
                   _Hint(icon: Icons.build_outlined,
-                      text: "The disc didn't get back home. Check the magazine for a stuck tablet, then tap Refilled to re-home it."),
+                      text: "The carousel didn't get back home. Check for a stuck tablet, then tap Refilled to re-home it."),
                 if (!d.on)
                   const _Hint(icon: Icons.power_settings_new,
                       text: 'Turned off. Hold the front button 3 s to turn it back on. No doses drop while off.'),
