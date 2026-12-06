@@ -46,7 +46,8 @@
 
 // ---------------- settings ----------------
 const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
-const uint8_t  SLOTS = 12;                  // tablets the magazine holds
+const uint8_t  SLOTS = 9;                   // tablets the carousel holds (10 positions: 9 slots + the solid home spot)
+const uint8_t  CAR_POS = 10;                // carousel positions (one turn = CAR_POS steps of one slot)
 const float    STEPS_PER_REV = 2048.0;
 const uint16_t STEP_MS = 8;
 const float    LOW_BATT_V = 5.0;
@@ -150,11 +151,15 @@ void rescheduleForInterval() {
   saveState();
 }
 
-// ---------------- motor (as before) ----------------
-const long HALF_TURN = lround(STEPS_PER_REV / 2);
-const float PARK_DEG = 12.0;
-const long DROP_POS = HALF_TURN + lround(STEPS_PER_REV * PARK_DEG / 360.0);
-const long HOME_WINDOW = lround(STEPS_PER_REV / 12);
+// ---------------- motor: upright carousel (2026-12-05) ----------------
+// Home = the solid spot over the drop slot; the switch lever is up (released) in a recess +-18 deg wide.
+// Dose k: from home turn forward k slots (slot k over the drop slot), wait, then come back the same way
+// (only already-empty slots pass over the drop slot) and re-home. Homing always searches BACKWARD so a full
+// slot never passes the drop slot: find the window's first edge, carry on to its other edge, park in the middle.
+const long SLOT_STEPS_X10 = lround(STEPS_PER_REV * 10.0 / CAR_POS);   // slot pitch x10 (avoids rounding drift)
+long slotPos(int k) { return (SLOT_STEPS_X10 * k + 5) / 10; }
+const long DEG30 = lround(STEPS_PER_REV * 30.0 / 360.0);
+const long WIN_MAX = lround(STEPS_PER_REV * 50.0 / 360.0);   // the window is ~36 deg (minus the lever's width)
 
 bool atHome() { return digitalRead(PIN_HOME) == HIGH; }
 
@@ -167,24 +172,33 @@ void coils(int8_t p) {
 void motorOn()  { coils(phase); delay(20); }
 void motorOff() { digitalWrite(PIN_AIN1, LOW); digitalWrite(PIN_AIN2, LOW); digitalWrite(PIN_BIN1, LOW); digitalWrite(PIN_BIN2, LOW); }
 void stepOnce(int8_t dir) { phase = (phase + (dir > 0 ? 1 : 3)) & 3; coils(phase); posSteps += dir; delay(STEP_MS); }
-bool homeForward(long maxSteps) {
-  for (long i = 0; i < maxSteps; i++) {
-    if (atHome()) { stepOnce(1); stepOnce(1); posSteps = 0; return true; }
-    stepOnce(1);
-  }
-  return false;
-}
 void moveTo(long target) { while (posSteps != target) stepOnce(target > posSteps ? 1 : -1); }
+
+// search backward up to maxSteps for the home window, then centre in it; posSteps = 0 there
+bool homeBackward(long maxSteps) {
+  long i = 0;
+  if (!atHome()) {
+    while (!atHome()) { if (++i > maxSteps) return false; stepOnce(-1); }
+  }
+  // inside the window (or just entered it): walk to its far (backward) edge, counting
+  long w = 0;
+  while (atHome()) { if (++w > WIN_MAX) return false; stepOnce(-1); }
+  // now just past the backward edge; the window was w steps wide from where we entered
+  for (long k = 0; k < (w + 1) / 2; k++) stepOnce(1);
+  posSteps = 0;
+  return atHome();
+}
 
 bool dispense() {
   if (dosesGiven >= SLOTS) return false;
+  int k = dosesGiven + 1;                       // the slot to empty now (1..SLOTS)
   motorOn();
-  if (!atHome() && !homeForward(HOME_WINDOW)) { motorOff(); fault = 3; saveState(); return false; }
-  posSteps = 0;
-  moveTo(DROP_POS);
+  // normally parked at home; if not (power cut mid-turn), come back: it can only be past home in the forward direction
+  if (!homeBackward(STEPS_PER_REV)) { motorOff(); fault = 3; saveState(); return false; }
+  moveTo(slotPos(k));                           // slot k over the drop slot
   delay(800);
-  moveTo(2 * HALF_TURN - HOME_WINDOW);
-  bool homed = homeForward(2 * HOME_WINDOW);
+  moveTo(DEG30);                                // back over the empty slots to just short of home
+  bool homed = homeBackward(DEG30 + WIN_MAX);
   motorOff();
   dosesGiven++;
   fault = homed ? 0 : 3;
@@ -195,7 +209,7 @@ bool dispense() {
 
 void refilled(uint8_t loaded) {
   if (loaded > SLOTS) loaded = SLOTS;
-  motorOn(); bool ok = atHome() || homeForward(HOME_WINDOW); motorOff();
+  motorOn(); bool ok = homeBackward(STEPS_PER_REV); motorOff();
   dosesGiven = SLOTS - loaded; fault = ok ? 0 : 3;
   scheduleNext(false);
 }

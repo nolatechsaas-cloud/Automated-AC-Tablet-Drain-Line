@@ -24,7 +24,7 @@ class Device {
 
   String get name => (state['name'] ?? id).toString();
   int get left => (state['left'] as num?)?.toInt() ?? 0;
-  int get slots => (state['slots'] as num?)?.toInt() ?? 12;
+  int get slots => (state['slots'] as num?)?.toInt() ?? 9;
   double get batteryV => (state['battery_v'] as num?)?.toDouble() ?? 0;
   String get status => (state['status'] ?? 'Unknown').toString();
   bool get on => state['on'] != false;
