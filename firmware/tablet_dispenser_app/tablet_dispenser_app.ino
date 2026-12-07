@@ -152,14 +152,15 @@ void rescheduleForInterval() {
 }
 
 // ---------------- motor: upright carousel (2026-12-05) ----------------
-// Home = the solid spot over the drop slot; the switch lever is up (released) in a recess +-18 deg wide.
+// Home = the solid spot over the drop slot; the side-mounted switch's lever is out (released) in a groove in the
+// carousel rim, centred on home: about +-22 deg deep plus ramps (2026-12-06 side switch).
 // Dose k: from home turn forward k slots (slot k over the drop slot), wait, then come back the same way
 // (only already-empty slots pass over the drop slot) and re-home. Homing always searches BACKWARD so a full
 // slot never passes the drop slot: find the window's first edge, carry on to its other edge, park in the middle.
 const long SLOT_STEPS_X10 = lround(STEPS_PER_REV * 10.0 / CAR_POS);   // slot pitch x10 (avoids rounding drift)
 long slotPos(int k) { return (SLOT_STEPS_X10 * k + 5) / 10; }
-const long DEG30 = lround(STEPS_PER_REV * 30.0 / 360.0);
-const long WIN_MAX = lround(STEPS_PER_REV * 50.0 / 360.0);   // the window is ~36 deg (minus the lever's width)
+const long DEG30 = lround(STEPS_PER_REV * 40.0 / 360.0);   // (name kept) 40 deg: just outside the home groove
+const long WIN_MAX = lround(STEPS_PER_REV * 75.0 / 360.0);   // the window is ~44-56 deg (groove + part of its ramps)
 
 bool atHome() { return digitalRead(PIN_HOME) == HIGH; }
 
