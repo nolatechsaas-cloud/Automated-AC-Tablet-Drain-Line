@@ -60,7 +60,7 @@ const uint32_t HOLD_MS = 3000;
 // ---------------- pins (pcb_wifi/board.py) ----------------
 const uint8_t PIN_SDA = 0, PIN_SCL = 8;
 const uint8_t PIN_BUTTON = 2;               // plug J3 (BUTTON) to GND, 100k pull-up; wakes from deep sleep
-const uint8_t PIN_HOME = 1;                 // plug J6 (HOME NO,COM), 100k pull-up: HIGH at home
+const uint8_t PIN_HOME = 1;                 // plug J6 (HOME), normally-open reed switch, 100k pull-up: LOW at home (magnet over it)
 const uint8_t PIN_BATT = 3;                 // 1M / 330k divider
 const uint8_t PIN_AIN1 = 4, PIN_BIN1 = 5, PIN_AIN2 = 6, PIN_BIN2 = 7;   // ULN2003 IN1..IN4
 const uint8_t PIN_LED = 10;
@@ -152,17 +152,17 @@ void rescheduleForInterval() {
 }
 
 // ---------------- motor: upright carousel (2026-12-05) ----------------
-// Home = the solid spot over the drop slot; the side-mounted switch's lever is out (released) in a groove in the
-// carousel rim, centred on home: about +-22 deg deep plus ramps (2026-12-06 side switch).
+// Home = the solid spot over the drop slot. 2026-12-06: a magnet in the carousel bottom closes a reed switch under the
+// floor; the closed window is roughly 15-30 deg wide, centred on home.
 // Dose k: from home turn forward k slots (slot k over the drop slot), wait, then come back the same way
 // (only already-empty slots pass over the drop slot) and re-home. Homing always searches BACKWARD so a full
 // slot never passes the drop slot: find the window's first edge, carry on to its other edge, park in the middle.
 const long SLOT_STEPS_X10 = lround(STEPS_PER_REV * 10.0 / CAR_POS);   // slot pitch x10 (avoids rounding drift)
 long slotPos(int k) { return (SLOT_STEPS_X10 * k + 5) / 10; }
 const long DEG30 = lround(STEPS_PER_REV * 40.0 / 360.0);   // (name kept) 40 deg: just outside the home groove
-const long WIN_MAX = lround(STEPS_PER_REV * 75.0 / 360.0);   // the window is ~44-56 deg (groove + part of its ramps)
+const long WIN_MAX = lround(STEPS_PER_REV * 75.0 / 360.0);   // the reed window is well under this
 
-bool atHome() { return digitalRead(PIN_HOME) == HIGH; }
+bool atHome() { return digitalRead(PIN_HOME) == LOW; }   // reed closed = magnet over it = home
 
 void coils(int8_t p) {
   static const uint8_t a1[4] = {1, 0, 0, 1}, a2[4] = {0, 1, 1, 0};
