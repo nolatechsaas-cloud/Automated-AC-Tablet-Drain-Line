@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../alerts.dart';
 import '../ble.dart';
 import '../cloud.dart';
+import '../ui.dart';
 import '../local.dart';
 
 class PairScreen extends StatefulWidget {
@@ -181,122 +182,169 @@ class _PairScreenState extends State<PairScreen> {
     Widget body;
     switch (_step) {
       case _Step.scan:
-        body = ListView(padding: const EdgeInsets.all(16), children: [
-          Text('Short-press the front button on the dispenser. Its light blinks once a second for 5 minutes '
+        body = ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              'Short-press the front button on the dispenser. Its light blinks once a second for 5 minutes '
               'while it waits for the phone. A brand-new dispenser does this by itself when the batteries go in.',
-              style: t.bodyMedium),
-          const SizedBox(height: 16),
-          if (_scanning) const LinearProgressIndicator(),
-          for (final r in _found)
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.bluetooth),
-                title: Text(r.device.platformName.isEmpty ? r.device.remoteId.str : r.device.platformName),
-                subtitle: Text('Signal ${r.rssi} dBm'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _connect(r),
+              style: t.bodyMedium,
+            ),
+            const SizedBox(height: 16),
+            if (_scanning) const LinearProgressIndicator(),
+            for (final r in _found)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.bluetooth),
+                  title: Text(r.device.platformName.isEmpty ? r.device.remoteId.str : r.device.platformName),
+                  subtitle: Text('Signal ${r.rssi} dBm'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _connect(r),
+                ),
+              ),
+            if (!_scanning && _found.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No dispenser found yet.', textAlign: TextAlign.center),
+              ),
+            const SizedBox(height: 8),
+            Pressable(
+              feedbackOnly: true,
+              child: OutlinedButton.icon(
+                onPressed: _scanning ? null : _scan,
+                icon: const Icon(Icons.search),
+                label: const Text('Search again'),
               ),
             ),
-          if (!_scanning && _found.isEmpty)
-            const Padding(padding: EdgeInsets.all(16), child: Text('No dispenser found yet.', textAlign: TextAlign.center)),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-              onPressed: _scanning ? null : _scan, icon: const Icon(Icons.search), label: const Text('Search again')),
-        ]);
+          ],
+        );
       case _Step.connecting:
-        body = const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          CircularProgressIndicator(), SizedBox(height: 12), Text('Connecting...')]));
+        body = const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Connecting...')],
+          ),
+        );
       case _Step.form:
       case _Step.sending:
         final busy = _step == _Step.sending;
-        body = ListView(padding: const EdgeInsets.all(16), children: [
-          Text('Connected to ${_link?.info['id'] ?? 'dispenser'}', style: t.titleMedium),
-          const SizedBox(height: 4),
-          Text('${_link?.info['left'] ?? '?'} tablets left · battery ${_link?.info['battery_v'] ?? '?'} V',
-              style: t.bodySmall),
-          const SizedBox(height: 16),
-          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name (e.g. Attic unit)', border: OutlineInputBorder())),
-          const SizedBox(height: 16),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, icon: Icon(Icons.bluetooth), label: Text('Bluetooth only')),
-              ButtonSegment(value: false, icon: Icon(Icons.wifi), label: Text('Wi-Fi + alerts')),
-            ],
-            selected: {_bleOnly},
-            onSelectionChanged: busy
-                ? null
-                : (v) {
-                    if (!v.first && !widget.cloud.signedIn) {
-                      toast(context, 'Wi-Fi mode needs your Firebase account. Set it up from the main menu first.');
-                      return;
-                    }
-                    setState(() => _bleOnly = v.first);
-                  },
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _bleOnly
-                ? 'No Wi-Fi or account. To see it or control it, stand near it, short-press its button and open it in the app. '
-                    'No alerts when you are away.'
-                : 'Reports over Wi-Fi every few hours. You can control it and get alerts from anywhere.',
-            style: t.bodySmall,
-          ),
-          const SizedBox(height: 16),
-          if (!_bleOnly) ...[
-          TextField(controller: _ssid, decoration: const InputDecoration(labelText: 'Wi-Fi name (2.4 GHz)', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _pass,
-            obscureText: _hidePw,
-            decoration: InputDecoration(
-              labelText: 'Wi-Fi password',
-              border: const OutlineInputBorder(),
-              suffixIcon: IconButton(
-                  icon: Icon(_hidePw ? Icons.visibility : Icons.visibility_off),
-                  onPressed: () => setState(() => _hidePw = !_hidePw)),
+        body = ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text('Connected to ${_link?.info['id'] ?? 'dispenser'}', style: t.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              '${_link?.info['left'] ?? '?'} tablets left · battery ${_link?.info['battery_v'] ?? '?'} V',
+              style: t.bodySmall,
             ),
-          ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _name,
+              decoration: const InputDecoration(labelText: 'Name (e.g. Attic unit)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 16),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: true, icon: Icon(Icons.bluetooth), label: Text('Bluetooth only')),
+                ButtonSegment(value: false, icon: Icon(Icons.wifi), label: Text('Wi-Fi + alerts')),
+              ],
+              selected: {_bleOnly},
+              onSelectionChanged: busy
+                  ? null
+                  : (v) {
+                      if (!v.first && !widget.cloud.signedIn) {
+                        toast(context, 'Wi-Fi mode needs your Firebase account. Set it up from the main menu first.');
+                        return;
+                      }
+                      setState(() => _bleOnly = v.first);
+                    },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _bleOnly
+                  ? 'No Wi-Fi or account. To see it or control it, stand near it, short-press its button and open it in the app. '
+                        'No alerts when you are away.'
+                  : 'Reports over Wi-Fi every few hours. You can control it and get alerts from anywhere.',
+              style: t.bodySmall,
+            ),
+            const SizedBox(height: 16),
+            if (!_bleOnly) ...[
+              TextField(
+                controller: _ssid,
+                decoration: const InputDecoration(labelText: 'Wi-Fi name (2.4 GHz)', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _pass,
+                obscureText: _hidePw,
+                decoration: InputDecoration(
+                  labelText: 'Wi-Fi password',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    icon: Icon(_hidePw ? Icons.visibility : Icons.visibility_off),
+                    onPressed: () => setState(() => _hidePw = !_hidePw),
+                  ),
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
+            const SizedBox(height: 16),
+            Pressable(
+              feedbackOnly: true,
+              child: FilledButton(
+                onPressed: busy ? null : _send,
+                child: busy
+                    ? const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                          SizedBox(width: 10),
+                          Text('Setting up the dispenser...'),
+                        ],
+                      )
+                    : const Text('Connect dispenser'),
+              ),
+            ),
           ],
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ],
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: busy ? null : _send,
-            child: busy
-                ? const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                    SizedBox(width: 10),
-                    Text('Setting up the dispenser...'),
-                  ])
-                : const Text('Connect dispenser'),
-          ),
-        ]);
+        );
       case _Step.done:
-        body = ListView(padding: const EdgeInsets.all(16), children: [
-          const Icon(Icons.check_circle, color: Colors.green, size: 64),
-          const SizedBox(height: 8),
-          Text('${_name.text} is connected', style: t.headlineSmall, textAlign: TextAlign.center),
-          const SizedBox(height: 8),
-          Text(
+        body = ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Icon(Icons.check_circle, color: Colors.green, size: 64),
+            const SizedBox(height: 8),
+            Text('${_name.text} is connected', style: t.headlineSmall, textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            Text(
               _bleOnly
                   ? 'Bluetooth only. Next time, short-press its button and open it in the app. You can test the motor now.'
                   : 'It now checks in every few hours. You can test the motor now while it is still connected.',
-              textAlign: TextAlign.center, style: t.bodyMedium),
-          const SizedBox(height: 24),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.south),
-            label: const Text('Test drop (uses one tablet)'),
-            onPressed: () async {
-              await _link?.testDrop();
-              if (context.mounted) toast(context, 'Dropping...');
-            },
-          ),
-          const SizedBox(height: 8),
-          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
-        ]);
+              textAlign: TextAlign.center,
+              style: t.bodyMedium,
+            ),
+            const SizedBox(height: 24),
+            Pressable(
+              feedbackOnly: true,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.south),
+                label: const Text('Test drop (uses one tablet)'),
+                onPressed: () async {
+                  await _link?.testDrop();
+                  if (context.mounted) toast(context, 'Dropping...');
+                },
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+          ],
+        );
     }
-    return Scaffold(appBar: AppBar(title: const Text('Add dispenser')), body: body);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Add dispenser')),
+      body: body,
+    );
   }
 }

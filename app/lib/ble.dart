@@ -26,8 +26,10 @@ class DispenserLink {
     // Personal, non-commercial use under the flutter_blue_plus licence.
     await device.connect(license: License.nonprofit, timeout: const Duration(seconds: 20));
     final services = await device.discoverServices();
-    final svc = services.firstWhere((s) => s.uuid == kService,
-        orElse: () => throw Exception('This is not a tablet dispenser.'));
+    final svc = services.firstWhere(
+      (s) => s.uuid == kService,
+      orElse: () => throw Exception('This is not a tablet dispenser.'),
+    );
     _cfg = svc.characteristics.firstWhere((c) => c.uuid == kConfig);
     _info = svc.characteristics.firstWhere((c) => c.uuid == kInfo);
     _sub = _info.onValueReceived.listen(_onInfo);

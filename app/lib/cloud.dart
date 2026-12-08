@@ -127,7 +127,9 @@ class Cloud {
     if (code.contains('API key not valid') || code.startsWith('API_KEY_INVALID')) {
       return 'The Firebase API key is wrong. Check it in Settings.';
     }
-    if (code.startsWith('TOKEN_EXPIRED') || code.startsWith('USER_NOT_FOUND') || code.startsWith('INVALID_REFRESH_TOKEN')) {
+    if (code.startsWith('TOKEN_EXPIRED') ||
+        code.startsWith('USER_NOT_FOUND') ||
+        code.startsWith('INVALID_REFRESH_TOKEN')) {
       return 'Your sign-in expired. Sign in again.';
     }
     return code;
@@ -201,11 +203,13 @@ class Cloud {
     final list = <Device>[];
     j.forEach((k, v) {
       final m = v is Map ? v : {};
-      list.add(Device(
-        k.toString(),
-        Map<String, dynamic>.from(m['state'] is Map ? m['state'] : {}),
-        Map<String, dynamic>.from(m['cmd'] is Map ? m['cmd'] : {}),
-      ));
+      list.add(
+        Device(
+          k.toString(),
+          Map<String, dynamic>.from(m['state'] is Map ? m['state'] : {}),
+          Map<String, dynamic>.from(m['cmd'] is Map ? m['cmd'] : {}),
+        ),
+      );
     });
     list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return list;

@@ -10,6 +10,7 @@ import '../alerts.dart';
 import '../ble.dart';
 import '../cloud.dart';
 import '../format.dart';
+import '../ui.dart';
 import '../local.dart';
 import 'pair.dart';
 
@@ -77,9 +78,11 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
         }
       });
       await FlutterBluePlus.startScan(withServices: [kService], timeout: const Duration(seconds: 20));
-      unawaited(FlutterBluePlus.isScanning.where((s) => !s).first.then((_) {
-        if (!found.isCompleted) found.complete(null);
-      }));
+      unawaited(
+        FlutterBluePlus.isScanning.where((s) => !s).first.then((_) {
+          if (!found.isCompleted) found.complete(null);
+        }),
+      );
       final r = await found.future;
       await FlutterBluePlus.stopScan();
       if (r == null) {
@@ -138,17 +141,20 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
   Future<bool> _confirm(String title, String body, String ok) async {
     final r = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(title: Text(title), content: Text(body), actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(ok)),
-      ]),
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(ok)),
+        ],
+      ),
     );
     return r == true;
   }
 
   Future<void> _dropNow() async {
-    if (await _confirm('Drop one tablet now?',
-        'The ${_d.intervalDays}-day count restarts from this drop.', 'Drop')) {
+    if (await _confirm('Drop one tablet now?', 'The ${_d.intervalDays}-day count restarts from this drop.', 'Drop')) {
       await _do((l) => l.drop(), 'Dropping...');
     }
   }
@@ -166,11 +172,20 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
           title: const Text('Refilled'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('How many tablets did you load?'),
-            Text('${n.round()}', style: Theme.of(c).textTheme.displaySmall),
-            Slider(value: n, min: 1, max: _d.slots.toDouble(), divisions: _d.slots - 1, onChanged: (v) => set(() => n = v)),
-          ]),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('How many tablets did you load?'),
+              Text('${n.round()}', style: Theme.of(c).textTheme.displaySmall),
+              Slider(
+                value: n,
+                min: 1,
+                max: _d.slots.toDouble(),
+                divisions: _d.slots - 1,
+                onChanged: (v) => set(() => n = v),
+              ),
+            ],
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
             FilledButton(onPressed: () => Navigator.pop(c, n.round()), child: const Text('Save')),
@@ -189,13 +204,20 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
           title: const Text('Settings'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
-            const SizedBox(height: 16),
-            Text('One tablet every ${interval.round()} days'),
-            Slider(value: interval, min: 1, max: 90, divisions: 89, onChanged: (v) => set(() => interval = v)),
-            Text('Counted from the last drop.', style: Theme.of(c).textTheme.bodySmall),
-          ]),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Name'),
+              ),
+              const SizedBox(height: 16),
+              Text('One tablet every ${interval.round()} days'),
+              Slider(value: interval, min: 1, max: 90, divisions: 89, onChanged: (v) => set(() => interval = v)),
+              Text('Counted from the last drop.', style: Theme.of(c).textTheme.bodySmall),
+            ],
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
             FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
@@ -213,8 +235,11 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
 
   Future<void> _menu(String v) async {
     if (v == 'remove') {
-      if (!await _confirm('Remove from this phone?',
-          'The dispenser keeps dosing on its own. You can add it again any time.', 'Remove')) {
+      if (!await _confirm(
+        'Remove from this phone?',
+        'The dispenser keeps dosing on its own. You can add it again any time.',
+        'Remove',
+      )) {
         return;
       }
       await LocalStore.remove(widget.device.id);
@@ -249,8 +274,11 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
       case _Phase.connected:
         banner = Card(
           color: cs.primaryContainer,
-          child: const ListTile(leading: Icon(Icons.bluetooth_connected), title: Text('Connected'),
-              subtitle: Text('Clock set from your phone.')),
+          child: const ListTile(
+            leading: Icon(Icons.bluetooth_connected),
+            title: Text('Connected'),
+            subtitle: Text('Clock set from your phone.'),
+          ),
         );
       case _Phase.notFound:
         banner = Card(
@@ -264,7 +292,8 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
         );
     }
     return Scaffold(
-      appBar: AppBar(
+      extendBodyBehindAppBar: true,
+      appBar: GlassBar(
         title: Text(d.name),
         actions: [
           IconButton(icon: const Icon(Icons.tune), tooltip: 'Settings', onPressed: can ? _settings : null),
@@ -277,52 +306,110 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
           ),
         ],
       ),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        banner,
-        if (d.status == 'Jam')
-          Card(
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + kToolbarHeight + 8, 16, 32),
+        children: [
+          banner,
+          if (d.status == 'Jam')
+            Card(
               color: cs.tertiaryContainer,
               child: const ListTile(
-                  leading: Icon(Icons.build_outlined),
-                  title: Text("The carousel didn't get back home. Check for a stuck tablet, then tap Refilled to re-home it."))),
-        const SizedBox(height: 8),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(children: [
-              Text('${d.left}', style: t.displayLarge?.copyWith(color: cs.primary)),
-              Text('of ${d.slots} tablets left', style: t.titleMedium),
-              const SizedBox(height: 12),
-              LinearProgressIndicator(value: d.slots == 0 ? 0 : d.left / d.slots, minHeight: 10, borderRadius: BorderRadius.circular(5)),
-              const SizedBox(height: 8),
-              Text(live ? 'Live' : 'As of ${dateTime(d.lastSeen)}', style: t.bodySmall),
-            ]),
+                leading: Icon(Icons.build_outlined),
+                title: Text(
+                  "The carousel didn't get back home. Check for a stuck tablet, then tap Refilled to re-home it.",
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Text('${d.left}', style: t.displayLarge?.copyWith(color: cs.primary)),
+                  Text('of ${d.slots} tablets left', style: t.titleMedium),
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(
+                    value: d.slots == 0 ? 0 : d.left / d.slots,
+                    minHeight: 10,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(live ? 'Live' : 'As of ${dateTime(d.lastSeen)}', style: t.bodySmall),
+                ],
+              ),
+            ),
           ),
-        ),
-        Card(
-          child: Column(children: [
-            ListTile(leading: const Icon(Icons.info_outline), title: const Text('Status'), trailing: Text(d.on ? d.status : 'Off')),
-            ListTile(leading: const Icon(Icons.event), title: const Text('Next dose'),
-                trailing: Text('${date(d.nextDue)}\n${inDays(d.nextDue)}', textAlign: TextAlign.right)),
-            ListTile(leading: const Icon(Icons.history), title: const Text('Last drop'), trailing: Text(dateTime(d.lastDrop))),
-            ListTile(leading: const Icon(Icons.repeat), title: const Text('Dose interval'), trailing: Text('every ${d.intervalDays} days')),
-            ListTile(leading: const Icon(Icons.battery_std), title: const Text('Battery'),
-                trailing: Text('${d.batteryPct}%  (${d.batteryV.toStringAsFixed(2)} V)')),
-          ]),
-        ),
-        const SizedBox(height: 16),
-        Row(children: [
-          Expanded(child: FilledButton.icon(onPressed: can && d.on ? _dropNow : null, icon: const Icon(Icons.south), label: const Text('Drop now'))),
-          const SizedBox(width: 12),
-          Expanded(
-              child: FilledButton.tonalIcon(
-                  onPressed: can ? _refill : null, icon: const Icon(Icons.inventory_2_outlined), label: const Text('Refilled'))),
-        ]),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(onPressed: can && d.on ? _testDrop : null, icon: const Icon(Icons.science_outlined), label: const Text('Test drop')),
-        const SizedBox(height: 24),
-        Text('Bluetooth only · firmware ${d.fw} · ${d.id}', style: t.bodySmall, textAlign: TextAlign.center),
-      ]),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: const Text('Status'),
+                  trailing: Text(d.on ? d.status : 'Off'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.event),
+                  title: const Text('Next dose'),
+                  trailing: Text('${date(d.nextDue)}\n${inDays(d.nextDue)}', textAlign: TextAlign.right),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.history),
+                  title: const Text('Last drop'),
+                  trailing: Text(dateTime(d.lastDrop)),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.repeat),
+                  title: const Text('Dose interval'),
+                  trailing: Text('every ${d.intervalDays} days'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.battery_std),
+                  title: const Text('Battery'),
+                  trailing: Text('${d.batteryPct}%  (${d.batteryV.toStringAsFixed(2)} V)'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: Pressable(
+                  feedbackOnly: true,
+                  child: FilledButton.icon(
+                    onPressed: can && d.on ? _dropNow : null,
+                    icon: const Icon(Icons.south),
+                    label: const Text('Drop now'),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Pressable(
+                  feedbackOnly: true,
+                  child: FilledButton.tonalIcon(
+                    onPressed: can ? _refill : null,
+                    icon: const Icon(Icons.inventory_2_outlined),
+                    label: const Text('Refilled'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Pressable(
+            feedbackOnly: true,
+            child: OutlinedButton.icon(
+              onPressed: can && d.on ? _testDrop : null,
+              icon: const Icon(Icons.science_outlined),
+              label: const Text('Test drop'),
+            ),
+          ),
+          const SizedBox(height: 24),
+          Text('Bluetooth only · firmware ${d.fw} · ${d.id}', style: t.bodySmall, textAlign: TextAlign.center),
+        ],
+      ),
     );
   }
 }

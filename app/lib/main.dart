@@ -5,6 +5,8 @@ import 'cloud.dart';
 import 'demo.dart';
 import 'screens/home.dart';
 import 'screens/setup.dart';
+import 'ui.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
@@ -33,14 +35,13 @@ class _DispenserAppState extends State<DispenserApp> {
   late bool _bleStart = widget.bleStart;
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF0E7C86);
     final cloud = widget.cloud;
     return MaterialApp(
       title: 'Tablet Dispenser',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: seed), useMaterial3: true),
-      darkTheme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark), useMaterial3: true),
+      theme: appleTheme(Brightness.light),
+      darkTheme: appleTheme(Brightness.dark),
+      scrollBehavior: const AppleScroll(),
       home: (cloud.configured && cloud.signedIn) || _bleStart
           ? HomeScreen(cloud: cloud, onSignedOut: () => setState(() {}))
           : SetupScreen(

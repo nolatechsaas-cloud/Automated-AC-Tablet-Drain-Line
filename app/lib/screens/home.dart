@@ -8,6 +8,7 @@ import '../format.dart';
 import '../local.dart';
 import 'ble_device.dart';
 import 'setup.dart';
+import '../ui.dart';
 import 'device.dart';
 import 'pair.dart';
 
@@ -63,8 +64,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _setupCloud() async {
-    await Navigator.of(context).push(MaterialPageRoute(
-        builder: (c) => SetupScreen(cloud: widget.cloud, onDone: () => Navigator.of(c).pop())));
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (c) => SetupScreen(cloud: widget.cloud, onDone: () => Navigator.of(c).pop()),
+      ),
+    );
     if (mounted) setState(() {});
     _refresh();
   }
@@ -78,11 +82,15 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final devices = _devices;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Dispensers'),
+      extendBodyBehindAppBar: true,
+      appBar: GlassBar(
         actions: [
           PopupMenuButton<String>(
-            onSelected: (v) => v == 'out' ? _signOut() : v == 'cloud' ? _setupCloud() : null,
+            onSelected: (v) => v == 'out'
+                ? _signOut()
+                : v == 'cloud'
+                ? _setupCloud()
+                : null,
             itemBuilder: (_) => widget.cloud.signedIn
                 ? [
                     PopupMenuItem(enabled: false, child: Text(widget.cloud.email)),
@@ -93,28 +101,40 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-          onPressed: _pair, icon: const Icon(Icons.add), label: const Text('Add dispenser')),
+        onPressed: _pair,
+        icon: const Icon(Icons.add),
+        label: const Text('Add dispenser'),
+      ),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+          padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + kToolbarHeight, 16, 110),
           children: [
+            const LargeTitle('Dispensers'),
             if (_error != null)
               Card(
-                  color: Theme.of(context).colorScheme.errorContainer,
-                  child: ListTile(leading: const Icon(Icons.cloud_off), title: Text(_error!))),
+                color: Theme.of(context).colorScheme.errorContainer,
+                child: ListTile(leading: const Icon(Icons.cloud_off), title: Text(_error!)),
+              ),
             if (devices == null && _error == null)
-              const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator())),
+              const Padding(
+                padding: EdgeInsets.all(48),
+                child: Center(child: CircularProgressIndicator()),
+              ),
             if (devices != null && devices.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(32),
-                child: Column(children: [
-                  const Icon(Icons.bluetooth_searching, size: 48),
-                  const SizedBox(height: 12),
-                  const Text('No dispensers yet.\nShort-press the front button on the dispenser '
+                child: Column(
+                  children: [
+                    const Icon(Icons.bluetooth_searching, size: 48),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'No dispensers yet.\nShort-press the front button on the dispenser '
                       '(the light blinks once a second), then tap Add dispenser.',
-                      textAlign: TextAlign.center),
-                ]),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
               ),
             for (final d in devices ?? <Device>[]) _DeviceCard(device: d, onTap: () => _open(d)),
           ],
@@ -124,10 +144,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _open(Device d) async {
-    await Navigator.of(context).push(MaterialPageRoute(
+    await Navigator.of(context).push(
+      MaterialPageRoute(
         builder: (_) => d.local
             ? BleDeviceScreen(cloud: widget.cloud, device: d)
-            : DeviceScreen(cloud: widget.cloud, deviceId: d.id)));
+            : DeviceScreen(cloud: widget.cloud, deviceId: d.id),
+      ),
+    );
     _refresh();
   }
 }
@@ -163,45 +186,83 @@ class _DeviceCard extends StatelessWidget {
     final d = device;
     final t = Theme.of(context).textTheme;
     final pending = d.cmd.isNotEmpty;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
+    return Pressable(
+      onTap: onTap,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Text(d.name, style: t.titleLarge)),
-              Chip(
-                label: Text(statusLabel(d)),
-                avatar: CircleAvatar(backgroundColor: statusColor(context, d), radius: 6),
-                visualDensity: VisualDensity.compact,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(d.name, style: t.titleLarge)),
+                  _StatusPill(label: statusLabel(d), color: statusColor(context, d)),
+                ],
               ),
-            ]),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(child: _Stat(icon: Icons.medication_outlined, label: 'Tablets', value: '${d.left} / ${d.slots}')),
-              Expanded(
-                  child: _Stat(icon: Icons.battery_std, label: 'Battery', value: '${d.batteryPct}%')),
-              Expanded(child: _Stat(icon: Icons.event, label: 'Next dose', value: inDays(d.nextDue))),
-            ]),
-            const SizedBox(height: 10),
-            LinearProgressIndicator(value: d.slots == 0 ? 0 : d.left / d.slots, minHeight: 6,
-                borderRadius: BorderRadius.circular(3)),
-            const SizedBox(height: 8),
-            Text(
-              d.local
-                  ? 'Bluetooth only · last connected ${ago(d.lastSeen)}'
-                  : pending
-                      ? 'Command waiting for next check-in'
-                      : 'Checked in ${ago(d.lastSeen)}',
-              style: t.bodySmall,
-            ),
-          ]),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _Stat(icon: Icons.medication_outlined, label: 'Tablets', value: '${d.left} / ${d.slots}'),
+                  ),
+                  Expanded(
+                    child: _Stat(icon: Icons.battery_std, label: 'Battery', value: '${d.batteryPct}%'),
+                  ),
+                  Expanded(
+                    child: _Stat(icon: Icons.event, label: 'Next dose', value: inDays(d.nextDue)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              LinearProgressIndicator(
+                value: d.slots == 0 ? 0 : d.left / d.slots,
+                minHeight: 6,
+                borderRadius: BorderRadius.circular(3),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                d.local
+                    ? 'Bluetooth only · last connected ${ago(d.lastSeen)}'
+                    : pending
+                    ? 'Command waiting for next check-in'
+                    : 'Checked in ${ago(d.lastSeen)}',
+                style: t.bodySmall,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _StatusPill extends StatelessWidget {
+  final String label;
+  final Color color;
+  const _StatusPill({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: -0.1, color: color),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Stat extends StatelessWidget {
@@ -213,10 +274,19 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [Icon(icon, size: 16), const SizedBox(width: 4), Text(label, style: t.labelMedium)]),
-      const SizedBox(height: 2),
-      Text(value, style: t.titleMedium),
-    ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 16),
+            const SizedBox(width: 4),
+            Text(label, style: t.labelMedium),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(value, style: t.titleMedium),
+      ],
+    );
   }
 }

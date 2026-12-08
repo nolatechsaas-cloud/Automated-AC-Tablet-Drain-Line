@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../cloud.dart';
+import '../ui.dart';
 
 class SetupScreen extends StatefulWidget {
   final Cloud cloud;
@@ -61,16 +62,21 @@ class _SetupScreenState extends State<SetupScreen> {
           const SizedBox(height: 8),
           Text('Tablet Dispenser', style: t.headlineSmall, textAlign: TextAlign.center),
           const SizedBox(height: 4),
-          Text('Your dispensers report to your own free Firebase project. '
-              'The setup guide shows where to find these two values.',
-              style: t.bodyMedium, textAlign: TextAlign.center),
+          Text(
+            'Your dispensers report to your own free Firebase project. '
+            'The setup guide shows where to find these two values.',
+            style: t.bodyMedium,
+            textAlign: TextAlign.center,
+          ),
           if (widget.onBluetoothOnly != null) ...[
             const SizedBox(height: 16),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.bluetooth),
                 title: const Text('Bluetooth only (no account)'),
-                subtitle: const Text('Control it with your phone when you are near it. No Wi-Fi, no alerts while away.'),
+                subtitle: const Text(
+                  'Control it with your phone when you are near it. No Wi-Fi, no alerts while away.',
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: widget.onBluetoothOnly,
               ),
@@ -82,48 +88,66 @@ class _SetupScreenState extends State<SetupScreen> {
           Text('1. Firebase project', style: t.titleMedium),
           const SizedBox(height: 8),
           TextField(
-              controller: _key,
-              decoration: const InputDecoration(
-                  labelText: 'Web API key', hintText: 'AIza...', border: OutlineInputBorder())),
+            controller: _key,
+            decoration: const InputDecoration(
+              labelText: 'Web API key',
+              hintText: 'AIza...',
+              border: OutlineInputBorder(),
+            ),
+          ),
           const SizedBox(height: 12),
           TextField(
-              controller: _db,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                  labelText: 'Realtime Database URL',
-                  hintText: 'https://your-project-default-rtdb.firebaseio.com',
-                  border: OutlineInputBorder())),
+            controller: _db,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: 'Realtime Database URL',
+              hintText: 'https://your-project-default-rtdb.firebaseio.com',
+              border: OutlineInputBorder(),
+            ),
+          ),
           const SizedBox(height: 24),
           Text('2. Your account', style: t.titleMedium),
           const SizedBox(height: 8),
           TextField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder())),
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder()),
+          ),
           const SizedBox(height: 12),
           TextField(
-              controller: _pw,
-              obscureText: _hidePw,
-              decoration: InputDecoration(
-                labelText: 'Password (6+ characters)',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                    icon: Icon(_hidePw ? Icons.visibility : Icons.visibility_off),
-                    onPressed: () => setState(() => _hidePw = !_hidePw)),
-              )),
+            controller: _pw,
+            obscureText: _hidePw,
+            decoration: InputDecoration(
+              labelText: 'Password (6+ characters)',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                icon: Icon(_hidePw ? Icons.visibility : Icons.visibility_off),
+                onPressed: () => setState(() => _hidePw = !_hidePw),
+              ),
+            ),
+          ),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
           const SizedBox(height: 20),
-          FilledButton(
+          Pressable(
+            feedbackOnly: true,
+            child: FilledButton(
               onPressed: _busy ? null : () => _go(create: false),
               child: _busy
                   ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Sign in')),
+                  : const Text('Sign in'),
+            ),
+          ),
           const SizedBox(height: 8),
-          OutlinedButton(
-              onPressed: _busy ? null : () => _go(create: true), child: const Text('Create account (first time)')),
+          Pressable(
+            feedbackOnly: true,
+            child: OutlinedButton(
+              onPressed: _busy ? null : () => _go(create: true),
+              child: const Text('Create account (first time)'),
+            ),
+          ),
         ],
       ),
     );

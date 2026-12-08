@@ -50,8 +50,13 @@ Future<void> _show(int id, String title, String body) async {
     title: title,
     body: body,
     notificationDetails: const NotificationDetails(
-      android: AndroidNotificationDetails('dispenser', 'Dispenser alerts',
-          channelDescription: 'Tablets, battery and jam alerts', importance: Importance.high, priority: Priority.high),
+      android: AndroidNotificationDetails(
+        'dispenser',
+        'Dispenser alerts',
+        channelDescription: 'Tablets, battery and jam alerts',
+        importance: Importance.high,
+        priority: Priority.high,
+      ),
     ),
   );
 }
@@ -68,12 +73,7 @@ Future<void> checkAndNotify({List<Device>? list}) async {
     final key = 'seen_${d.id}';
     final old = p.getString(key);
     final prev = old == null ? null : Map<String, dynamic>.from(jsonDecode(old));
-    final now = {
-      'left': d.left,
-      'status': d.status,
-      'last_drop': d.state['last_drop'] ?? 0,
-      'overdue': d.overdue,
-    };
+    final now = {'left': d.left, 'status': d.status, 'last_drop': d.state['last_drop'] ?? 0, 'overdue': d.overdue};
     await p.setString(key, jsonEncode(now));
     if (prev == null) continue; // first look: just remember it
     final id = d.id.hashCode & 0xFFFF;
@@ -87,15 +87,18 @@ Future<void> checkAndNotify({List<Device>? list}) async {
         case 'Empty':
           await _show(id + 2, '${d.name}: empty', 'Out of tablets. Refill it and tap Refilled.');
         case 'Low battery':
-          await _show(id + 3, '${d.name}: low battery', 'Battery ${d.batteryV.toStringAsFixed(2)} V. Change the AAs soon.');
+          await _show(
+            id + 3,
+            '${d.name}: low battery',
+            'Battery ${d.batteryV.toStringAsFixed(2)} V. Change the AAs soon.',
+          );
       }
     }
     if (d.left <= 2 && d.left > 0 && (prev['left'] as int? ?? 99) > 2) {
       await _show(id + 4, '${d.name}: ${d.left} tablets left', 'Time to buy or load more tablets.');
     }
     if (d.overdue && prev['overdue'] != true) {
-      await _show(id + 5, "${d.name} hasn't checked in",
-          'Last seen ${d.lastSeen}. Check the batteries and Wi-Fi.');
+      await _show(id + 5, "${d.name} hasn't checked in", 'Last seen ${d.lastSeen}. Check the batteries and Wi-Fi.');
     }
   }
 }
