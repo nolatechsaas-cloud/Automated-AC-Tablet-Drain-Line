@@ -6,7 +6,8 @@ import '../cloud.dart';
 class SetupScreen extends StatefulWidget {
   final Cloud cloud;
   final VoidCallback onDone;
-  const SetupScreen({super.key, required this.cloud, required this.onDone});
+  final VoidCallback? onBluetoothOnly;
+  const SetupScreen({super.key, required this.cloud, required this.onDone, this.onBluetoothOnly});
 
   @override
   State<SetupScreen> createState() => _SetupScreenState();
@@ -63,6 +64,20 @@ class _SetupScreenState extends State<SetupScreen> {
           Text('Your dispensers report to your own free Firebase project. '
               'The setup guide shows where to find these two values.',
               style: t.bodyMedium, textAlign: TextAlign.center),
+          if (widget.onBluetoothOnly != null) ...[
+            const SizedBox(height: 16),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.bluetooth),
+                title: const Text('Bluetooth only (no account)'),
+                subtitle: const Text('Control it with your phone when you are near it. No Wi-Fi, no alerts while away.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: widget.onBluetoothOnly,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text('Or use Wi-Fi + alerts from anywhere, with your own free Firebase account:', style: t.bodyMedium),
+          ],
           const SizedBox(height: 20),
           Text('1. Firebase project', style: t.titleMedium),
           const SizedBox(height: 8),

@@ -15,6 +15,13 @@
   Dosing (as before): one tablet every DOSE interval (default 30 days) counted from the last drop.
   The due time is kept in flash and the DS3231 keeps time, so a battery change doesn't reset it.
 
+  Two modes, picked in the app when you add the dispenser:
+  - Bluetooth only: no Wi-Fi, no account. Short-press the button, then the app connects directly to read the
+    status and to drop, test-drop, refill or change the interval. The phone sets the clock each time it connects.
+    The dispenser only wakes for doses. If the batteries come out the clock stops (no coin cell): on the next
+    start it opens the Bluetooth window by itself and doses wait until the phone has connected once.
+  - Wi-Fi + app (below).
+
   Cloud: Firebase Realtime Database (your own free Firebase project), REST over HTTPS.
     /users/<uid>/devices/<id>/state   written by the dispenser on every check-in
     /users/<uid>/devices/<id>/cmd     written by the app: drop, refill, interval_days, checkin_hours, name
@@ -42,7 +49,7 @@
 #include <driver/gpio.h>
 #include <time.h>
 
-#define FW_VERSION "app-1.0.0"
+#define FW_VERSION "app-1.1.0"
 
 // ---------------- settings ----------------
 const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
@@ -77,6 +84,7 @@ uint8_t  dosesGiven = 0, fault = 0, powered = 1;
 uint32_t nextDue = 0, lastDrop = 0;
 uint16_t intervalDays = 30;
 uint8_t  checkinHours = 6;
+uint8_t  bleOnly = 0;                       // 1 = Bluetooth-only mode: no Wi-Fi, no account, phone sets the clock
 String   cfgSsid, cfgPass, cfgKey, cfgDb, cfgTok, cfgUid, cfgName;
 String   devId;
 const uint32_t TIME_MIN = 1767225600UL;     // 2026-01-01
@@ -99,6 +107,7 @@ void loadState() {
   cfgKey = prefs.getString("key", "");   cfgDb = prefs.getString("db", "");
   cfgTok = prefs.getString("tok", "");   cfgUid = prefs.getString("uid", "");
   cfgName = prefs.getString("name", "Dispenser");
+  bleOnly = prefs.getUChar("ble", 0);
 }
 void saveState() {
   prefs.putUChar("doses", dosesGiven); prefs.putUChar("fault", fault);
@@ -110,8 +119,10 @@ void saveConfig() {
   prefs.putString("key", cfgKey);   prefs.putString("db", cfgDb);
   prefs.putString("tok", cfgTok);   prefs.putString("uid", cfgUid);
   prefs.putString("name", cfgName);
+  prefs.putUChar("ble", bleOnly);
 }
-bool configured() { return cfgSsid.length() && cfgKey.length() && cfgDb.length() && cfgTok.length() && cfgUid.length(); }
+bool cloudReady() { return !bleOnly && cfgSsid.length() && cfgKey.length() && cfgDb.length() && cfgTok.length() && cfgUid.length(); }
+bool configured() { return bleOnly || cloudReady(); }   // set up in either mode
 
 void blink(uint8_t n, uint16_t on = 60, uint16_t off = 200) {
   for (uint8_t i = 0; i < n; i++) { digitalWrite(PIN_LED, HIGH); delay(on); digitalWrite(PIN_LED, LOW); delay(off); }
@@ -333,7 +344,7 @@ bool handleCommands() {
 
 // one sync with the app. Leaves Wi-Fi up if keepWifi.
 bool cloudSync(bool keepWifi) {
-  if (!configured()) return false;
+  if (!cloudReady()) return false;
   bool ok = false;
   if (wifiUp()) {
     syncTime();
@@ -372,6 +383,10 @@ String infoJson() {
   d["left"] = SLOTS - dosesGiven; d["slots"] = SLOTS; d["fault"] = fault;
   d["battery_v"] = round(batteryVolts() * 100) / 100.0;
   d["wifi"] = cfgSsid; d["paired"] = configured(); d["result"] = lastResult;
+  d["mode"] = bleOnly ? "ble" : "cloud";
+  d["on"] = powered ? true : false; d["status"] = statusText();
+  d["next_due"] = nextDue; d["last_drop"] = lastDrop; d["device_time"] = nowUnix();
+  d["interval_days"] = intervalDays; d["checkin_hours"] = checkinHours;
   String s; serializeJson(d, s); return s;
 }
 void pushInfo() { if (!infoChar) return; infoChar->setValue(infoJson().c_str()); if (bleConnected) infoChar->notify(); }
@@ -406,6 +421,12 @@ String *cfgField(const String &k) {
 // returns false when pairing should end
 bool handleBle(const String &m, bool &wifiKeep) {
   if (m == "exit") return false;
+  if (m == "save" && bleOnly) {              // Bluetooth-only: nothing to test
+    saveConfig(); wifiDown(); wifiKeep = false;
+    lastResult = nowUnix() >= TIME_MIN ? "ok" : "no_time";
+    blink(3, 60, 80); pushInfo();
+    return true;
+  }
   if (m == "save") {
     saveConfig(); idToken = ""; wifiDown();
     lastResult = "testing"; pushInfo();
@@ -418,9 +439,24 @@ bool handleBle(const String &m, bool &wifiKeep) {
     return true;
   }
   if (m == "drop") { if (dispense()) scheduleNext(true); pushInfo(); return true; }
+  if (m == "testdrop") {                     // drop one but keep the dose schedule as it was
+    uint32_t keep = nextDue; dispense(); nextDue = keep; saveState(); pushInfo(); return true;
+  }
+  if (m == "status") { pushInfo(); return true; }
+  if (m.startsWith("mode=")) { bleOnly = m.substring(5) == "ble"; return true; }   // stored on "save"
+  if (m.startsWith("time=")) {               // phone's clock (unix s, UTC); needed in Bluetooth-only mode
+    uint32_t t = strtoul(m.substring(5).c_str(), nullptr, 10);
+    if (rtcOk && t > TIME_MIN && labs((long)(t - nowUnix())) > 2) rtc.adjust(DateTime(t));
+    if (nextDue < TIME_MIN) scheduleNext(false);
+    pushInfo(); return true;
+  }
+  if (m.startsWith("interval=")) {
+    int v = m.substring(9).toInt(); if (v >= 1 && v <= 120) { intervalDays = v; rescheduleForInterval(); }
+    pushInfo(); return true;
+  }
   if (m.startsWith("refill=")) { refilled(m.substring(7).toInt()); pushInfo(); return true; }
   if (m == "forget") {                       // wipe Wi-Fi + account (doses and schedule are kept)
-    cfgSsid = cfgPass = cfgKey = cfgDb = cfgTok = cfgUid = ""; saveConfig(); lastResult = "forgotten"; pushInfo(); return true;
+    cfgSsid = cfgPass = cfgKey = cfgDb = cfgTok = cfgUid = ""; bleOnly = 0; saveConfig(); lastResult = "forgotten"; pushInfo(); return true;
   }
   int eq = m.indexOf('=');
   if (eq > 0) {
@@ -428,6 +464,7 @@ bool handleBle(const String &m, bool &wifiKeep) {
     String k = m.substring(0, append ? eq - 1 : eq);
     String *f = cfgField(k);
     if (f) { if (append) *f += m.substring(eq + 1); else *f = m.substring(eq + 1); }
+    if (k == "name") { cfgName = cfgName.substring(0, 40); prefs.putString("name", cfgName); pushInfo(); }
   }
   return true;
 }
@@ -437,7 +474,7 @@ bool pairingMode() {
   bleStart();
   uint32_t t0 = millis(), lastSync = 0, ledT = 0;
   bool wifiKeep = false, powerOff = false;
-  if (configured()) { wifiKeep = cloudSync(true); lastSync = millis(); }
+  if (cloudReady()) { wifiKeep = cloudSync(true); lastSync = millis(); }
   while (millis() - t0 < PAIR_MS) {
     // LED: short flash once a second
     uint32_t ph = (millis() - ledT) % 1000; digitalWrite(PIN_LED, ph < 80 ? HIGH : LOW);
@@ -483,7 +520,7 @@ void goSleep(uint32_t secs) {               // secs 0 = button only
 void sleepUntilNext() {
   if (!powered) goSleep(0);
   uint32_t n = nowUnix();
-  uint32_t s = (uint32_t)checkinHours * 3600UL;
+  uint32_t s = bleOnly ? 24UL * 3600UL : (uint32_t)checkinHours * 3600UL;   // Bluetooth-only only wakes for doses
   if (n >= TIME_MIN && nextDue > n && nextDue - n < s) s = nextDue - n + 2;
   if (s < 30) s = 30;
   goSleep(s);
@@ -546,6 +583,7 @@ void setup() {
     if (rtcOk) { rtc.disable32K(); rtc.writeSqwPinMode(DS3231_OFF); }
     scheduleNext(false);
     if (!configured()) pairing = true;       // brand new: wait for the app
+    if (bleOnly && nowUnix() < TIME_MIN) pairing = true;   // clock lost (batteries out): wait for the phone to set it
   }
 
   doseIfDue();

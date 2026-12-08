@@ -20,7 +20,11 @@ class Device {
   final String id;
   final Map<String, dynamic> state;
   final Map<String, dynamic> cmd;
-  Device(this.id, this.state, this.cmd);
+
+  /// Bluetooth-only dispenser: kept on this phone, [state] is what it said at the last connection.
+  final bool local;
+  final String remoteId;
+  Device(this.id, this.state, this.cmd, {this.local = false, this.remoteId = ''});
 
   String get name => (state['name'] ?? id).toString();
   int get left => (state['left'] as num?)?.toInt() ?? 0;
@@ -53,7 +57,7 @@ class Device {
   /// When the dispenser should next check in by itself.
   DateTime? get nextCheckin {
     final s = lastSeen;
-    if (s == null || !on) return null;
+    if (s == null || !on || local) return null;
     final byTimer = s.add(Duration(hours: checkinHours));
     final due = nextDue;
     return (due != null && due.isAfter(s) && due.isBefore(byTimer)) ? due : byTimer;
@@ -61,7 +65,7 @@ class Device {
 
   bool get overdue {
     final s = lastSeen;
-    if (s == null || !on) return false;
+    if (s == null || !on || local) return false;
     return DateTime.now().difference(s) > Duration(hours: checkinHours * 2 + 1);
   }
 

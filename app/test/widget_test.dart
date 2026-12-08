@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dispenser_app/cloud.dart';
 import 'package:dispenser_app/format.dart';
+import 'package:dispenser_app/local.dart';
 
 void main() {
   test('device fields and battery percent', () {
@@ -20,5 +21,16 @@ void main() {
   });
   test('ago', () {
     expect(ago(DateTime.now().subtract(const Duration(hours: 3))), '3 h ago');
+  });
+  test('bluetooth-only device from saved record', () {
+    final d = LocalStore.toDevice('disp-abc123', {
+      'remoteId': 'AA:BB', 'name': 'Attic', 'synced': DateTime.now().millisecondsSinceEpoch,
+      'info': {'left': 5, 'slots': 9, 'mode': 'ble', 'on': true, 'interval_days': 30},
+    });
+    expect(d.local, true);
+    expect(d.left, 5);
+    expect(d.slots, 9);
+    expect(d.overdue, false);
+    expect(d.nextCheckin, isNull);
   });
 }

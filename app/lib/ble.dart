@@ -69,6 +69,7 @@ class DispenserLink {
     required String uid,
     required String refreshToken,
   }) async {
+    await useCloudMode();
     await _sendField('ssid', ssid);
     await _sendField('pass', pass);
     await _sendField('name', name);
@@ -84,8 +85,35 @@ class DispenserLink {
     return done;
   }
 
-  Future<void> testDrop() => _send('drop');
+  /// Bluetooth-only setup: no Wi-Fi or account; the phone sets the clock.
+  /// Returns "ok", "no_time" or "timeout".
+  Future<String> configureBluetoothOnly({required String name}) async {
+    await _sendField('name', name);
+    await _send('mode=ble');
+    await setTime();
+    final done = infoStream
+        .map((i) => (i['result'] ?? '').toString())
+        .firstWhere((r) => r.isNotEmpty && r != 'testing')
+        .timeout(const Duration(seconds: 15), onTimeout: () => 'timeout');
+    await _send('save');
+    return done;
+  }
+
+  /// Phone clock -> dispenser (unix seconds, UTC).
+  Future<void> setTime() => _send('time=${DateTime.now().millisecondsSinceEpoch ~/ 1000}');
+
+  /// Drop one now; the dose count restarts from this drop.
+  Future<void> drop() => _send('drop');
+
+  /// Drop one to test the motor; the dose schedule stays as it was.
+  Future<void> testDrop() => _send('testdrop');
   Future<void> refill(int n) => _send('refill=$n');
+  Future<void> setInterval(int days) => _send('interval=$days');
+  Future<void> rename(String name) => _sendField('name', name);
+  Future<void> requestStatus() => _send('status');
+
+  /// Wi-Fi mode setup sends mode=cloud first so a Bluetooth-only dispenser switches over.
+  Future<void> useCloudMode() => _send('mode=cloud');
   Future<void> exitPairing() async {
     try {
       await _send('exit');

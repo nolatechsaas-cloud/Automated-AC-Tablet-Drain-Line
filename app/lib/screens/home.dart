@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../alerts.dart';
 import '../cloud.dart';
 import '../format.dart';
+import '../local.dart';
+import 'ble_device.dart';
+import 'setup.dart';
 import 'device.dart';
 import 'pair.dart';
 
@@ -36,21 +39,33 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refresh() async {
-    try {
-      final list = await widget.cloud.devices();
-      if (!mounted) return;
-      setState(() {
-        _devices = list;
-        _error = null;
-      });
-      unawaited(checkAndNotify(list: list).catchError((_) {}));
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+    final local = await LocalStore.devices();
+    var cloudList = <Device>[];
+    String? err;
+    if (widget.cloud.configured && widget.cloud.signedIn) {
+      try {
+        cloudList = await widget.cloud.devices();
+        unawaited(checkAndNotify(list: cloudList).catchError((_) {}));
+      } catch (e) {
+        err = e.toString();
+      }
     }
+    if (!mounted) return;
+    setState(() {
+      _devices = [...cloudList.where((c) => !local.any((l) => l.id == c.id)), ...local];
+      _error = err;
+    });
   }
 
   Future<void> _pair() async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PairScreen(cloud: widget.cloud)));
+    _refresh();
+  }
+
+  Future<void> _setupCloud() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (c) => SetupScreen(cloud: widget.cloud, onDone: () => Navigator.of(c).pop())));
+    if (mounted) setState(() {});
     _refresh();
   }
 
@@ -67,11 +82,13 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Dispensers'),
         actions: [
           PopupMenuButton<String>(
-            onSelected: (v) => v == 'out' ? _signOut() : null,
-            itemBuilder: (_) => [
-              PopupMenuItem(enabled: false, child: Text(widget.cloud.email)),
-              const PopupMenuItem(value: 'out', child: Text('Sign out')),
-            ],
+            onSelected: (v) => v == 'out' ? _signOut() : v == 'cloud' ? _setupCloud() : null,
+            itemBuilder: (_) => widget.cloud.signedIn
+                ? [
+                    PopupMenuItem(enabled: false, child: Text(widget.cloud.email)),
+                    const PopupMenuItem(value: 'out', child: Text('Sign out')),
+                  ]
+                : [const PopupMenuItem(value: 'cloud', child: Text('Set up Wi-Fi account (for alerts)'))],
           ),
         ],
       ),
@@ -107,8 +124,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _open(Device d) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => DeviceScreen(cloud: widget.cloud, deviceId: d.id)));
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => d.local
+            ? BleDeviceScreen(cloud: widget.cloud, device: d)
+            : DeviceScreen(cloud: widget.cloud, deviceId: d.id)));
     _refresh();
   }
 }
@@ -128,7 +147,7 @@ Color statusColor(BuildContext context, Device d) {
 }
 
 String statusLabel(Device d) {
-  if (!d.hasData) return 'Waiting for first check-in';
+  if (!d.hasData) return d.local ? 'Not read yet' : 'Waiting for first check-in';
   if (!d.on) return 'Off';
   if (d.overdue) return 'Not checking in';
   return d.status;
@@ -171,7 +190,11 @@ class _DeviceCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(3)),
             const SizedBox(height: 8),
             Text(
-              pending ? 'Command waiting for next check-in' : 'Checked in ${ago(d.lastSeen)}',
+              d.local
+                  ? 'Bluetooth only · last connected ${ago(d.lastSeen)}'
+                  : pending
+                      ? 'Command waiting for next check-in'
+                      : 'Checked in ${ago(d.lastSeen)}',
               style: t.bodySmall,
             ),
           ]),

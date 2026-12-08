@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../alerts.dart';
 import '../ble.dart';
 import '../cloud.dart';
+import '../local.dart';
 
 class PairScreen extends StatefulWidget {
   final Cloud cloud;
@@ -30,6 +31,7 @@ class _PairScreenState extends State<PairScreen> {
   final _name = TextEditingController(text: 'Dispenser');
   bool _hidePw = true;
   bool _scanning = false;
+  late bool _bleOnly = !widget.cloud.signedIn;
 
   @override
   void initState() {
@@ -86,6 +88,7 @@ class _PairScreenState extends State<PairScreen> {
       final info = link.info;
       if ((info['wifi'] ?? '').toString().isNotEmpty) _ssid.text = info['wifi'];
       if ((info['name'] ?? '').toString().isNotEmpty) _name.text = info['name'];
+      if (info['mode'] == 'ble' || !widget.cloud.signedIn) _bleOnly = true;
       setState(() => _step = _Step.form);
     } catch (e) {
       setState(() {
@@ -98,7 +101,8 @@ class _PairScreenState extends State<PairScreen> {
   Future<void> _send() async {
     final link = _link;
     if (link == null) return;
-    if (_ssid.text.trim().isEmpty) {
+    if (_bleOnly) return _sendBleOnly(link);
+    if (!_bleOnly && _ssid.text.trim().isEmpty) {
       setState(() => _error = 'Enter your Wi-Fi name.');
       return;
     }
@@ -130,6 +134,30 @@ class _PairScreenState extends State<PairScreen> {
     }
   }
 
+  Future<void> _sendBleOnly(DispenserLink link) async {
+    setState(() {
+      _step = _Step.sending;
+      _error = null;
+    });
+    try {
+      final name = _name.text.trim().isEmpty ? 'Dispenser' : _name.text.trim();
+      final r = await link.configureBluetoothOnly(name: name);
+      if (r == 'ok') {
+        final info = Map<String, dynamic>.from(link.info)..['name'] = name;
+        await LocalStore.put((info['id'] ?? link.device.remoteId.str).toString(), link.device.remoteId.str, info);
+      }
+      setState(() {
+        _step = r == 'ok' ? _Step.done : _Step.form;
+        if (r != 'ok') _error = _explain(r);
+      });
+    } catch (e) {
+      setState(() {
+        _step = _Step.form;
+        _error = 'Lost the Bluetooth link: $e. Short-press the dispenser button again and retry.';
+      });
+    }
+  }
+
   String _explain(String r) {
     switch (r) {
       case 'wifi_failed':
@@ -138,6 +166,8 @@ class _PairScreenState extends State<PairScreen> {
         return 'Wi-Fi worked, but the dispenser could not sign in to your Firebase project. Sign out and in again, then retry.';
       case 'database_failed':
         return 'Wi-Fi worked, but writing to the database failed. Check the database rules (setup guide).';
+      case 'no_time':
+        return "The dispenser didn't take the phone's clock. Try again.";
       case 'timeout':
         return 'No answer from the dispenser. Is it still blinking? Short-press its button and retry.';
       default:
@@ -186,7 +216,33 @@ class _PairScreenState extends State<PairScreen> {
               style: t.bodySmall),
           const SizedBox(height: 16),
           TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name (e.g. Attic unit)', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: true, icon: Icon(Icons.bluetooth), label: Text('Bluetooth only')),
+              ButtonSegment(value: false, icon: Icon(Icons.wifi), label: Text('Wi-Fi + alerts')),
+            ],
+            selected: {_bleOnly},
+            onSelectionChanged: busy
+                ? null
+                : (v) {
+                    if (!v.first && !widget.cloud.signedIn) {
+                      toast(context, 'Wi-Fi mode needs your Firebase account. Set it up from the main menu first.');
+                      return;
+                    }
+                    setState(() => _bleOnly = v.first);
+                  },
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _bleOnly
+                ? 'No Wi-Fi or account. To see it or control it, stand near it, short-press its button and open it in the app. '
+                    'No alerts when you are away.'
+                : 'Reports over Wi-Fi every few hours. You can control it and get alerts from anywhere.',
+            style: t.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          if (!_bleOnly) ...[
           TextField(controller: _ssid, decoration: const InputDecoration(labelText: 'Wi-Fi name (2.4 GHz)', border: OutlineInputBorder())),
           const SizedBox(height: 12),
           TextField(
@@ -200,6 +256,7 @@ class _PairScreenState extends State<PairScreen> {
                   onPressed: () => setState(() => _hidePw = !_hidePw)),
             ),
           ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -211,7 +268,7 @@ class _PairScreenState extends State<PairScreen> {
                 ? const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                     SizedBox(width: 10),
-                    Text('Dispenser is testing Wi-Fi...'),
+                    Text('Setting up the dispenser...'),
                   ])
                 : const Text('Connect dispenser'),
           ),
@@ -222,7 +279,10 @@ class _PairScreenState extends State<PairScreen> {
           const SizedBox(height: 8),
           Text('${_name.text} is connected', style: t.headlineSmall, textAlign: TextAlign.center),
           const SizedBox(height: 8),
-          Text('It now checks in every few hours. You can test the motor now while it is still connected.',
+          Text(
+              _bleOnly
+                  ? 'Bluetooth only. Next time, short-press its button and open it in the app. You can test the motor now.'
+                  : 'It now checks in every few hours. You can test the motor now while it is still connected.',
               textAlign: TextAlign.center, style: t.bodyMedium),
           const SizedBox(height: 24),
           OutlinedButton.icon(

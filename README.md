@@ -2,6 +2,20 @@
 
 Your own Android app for the v2 Wi-Fi dispenser. It replaces Blynk.
 
+**Two modes, picked per dispenser when you add it:**
+
+| | Bluetooth only | Wi-Fi + alerts |
+|---|---|---|
+| Account / cloud needed | No | Your own free Firebase project |
+| See status, Drop now, Test drop, Refilled, dose interval | When you're near it: short-press its button, open it in the app | From anywhere |
+| Alerts (low, empty, jam, battery) | No (the app shows what it read last time) | Yes |
+| Battery use | Lowest (only wakes for doses) | A bit more (checks in every 6 h) |
+| Clock | Set from your phone every time it connects | Internet time |
+
+For Bluetooth only you can skip steps 1 and 3 below: on the app's first screen tap **Bluetooth only (no account)**.
+After a battery change in Bluetooth-only mode the clock is lost (the board has no coin cell): the dispenser opens its
+Bluetooth window by itself, and doses wait until your phone has connected once (just open it in the app).
+
 - **App** (`app/`, Flutter): shows each dispenser (tablets left, battery, next dose, last drop),
   lets you **Drop now**, mark **Refilled**, change the **dose interval**, **check-in time** and **name**,
   adds new dispensers over **Bluetooth**, and sends phone notifications (tablet dropped, 2 left, empty,
@@ -84,12 +98,18 @@ Batteries **out** first (board limit: never USB and AAs together). Lower the bot
 1. Batteries in. A new dispenser starts blinking once a second by itself (pairing).
    Already set up? Short-press the front button.
 2. App: **Add dispenser**, allow Bluetooth. Tap the `Dispenser-xxxx` that shows up.
-3. Give it a name, type your **2.4 GHz** Wi-Fi name and password, **Connect dispenser**.
+3. Give it a name and pick **Bluetooth only** or **Wi-Fi + alerts**.
+   Wi-Fi: type your **2.4 GHz** Wi-Fi name and password, **Connect dispenser**.
    It joins Wi-Fi, signs in and checks in (about 20 s). Three fast blinks = done.
+   Bluetooth only: tap **Connect dispenser**; it takes the phone's clock and is done at once.
 4. Optional: **Test drop** while still connected. Then **Done**.
 5. Load the carousel (up to 9 tablets) and tap **Refilled** (choose how many tablets you loaded).
 
-Changing Wi-Fi later: short-press the button and do **Add dispenser** again. Same dispenser, same data.
+Changing Wi-Fi or switching modes later: short-press the button and do **Add dispenser** again. Same dispenser, same doses.
+
+**Using a Bluetooth-only dispenser:** short-press its button (light blinks once a second), open it in the app.
+It connects, sets the clock and shows live status. **Drop now** restarts the dose count from that drop;
+**Test drop** drops one without changing the schedule. Leaving the screen ends the Bluetooth window (or it ends after 5 minutes).
 
 ---
 
@@ -122,7 +142,7 @@ Changing Wi-Fi later: short-press the button and do **Add dispenser** again. Sam
 
 Bluetooth (pairing only): service `6e1a0001-7d3c-4f5b-9a20-d15c0ffee001`;
 write `...0002` with `key=value` lines (`ssid`, `pass`, `name`, `key`, `db`, `uid`, `tok`, long values continue with `key+=`),
-then `save`; also `drop`, `refill=N`, `forget`, `exit`. Read/notify `...0003` = JSON status with `result`.
+then `save`; also `mode=ble|cloud` (before `save`), `time=<unix s>`, `interval=N`, `drop`, `testdrop`, `refill=N`, `status`, `forget`, `exit`. Read/notify `...0003` = JSON status with `result`.
 
 **Untested on hardware**: the firmware has not run on the real board yet (the board is on its way).
 Bench-test with the dose interval set to 1 day first.
