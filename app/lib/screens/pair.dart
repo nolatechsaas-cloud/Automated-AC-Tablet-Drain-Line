@@ -32,7 +32,7 @@ class _PairScreenState extends State<PairScreen> {
   final _name = TextEditingController(text: 'Dispenser');
   bool _hidePw = true;
   bool _scanning = false;
-  late bool _bleOnly = !widget.cloud.signedIn;
+  bool _bleOnly = true; // Bluetooth is the default
 
   @override
   void initState() {
@@ -89,7 +89,7 @@ class _PairScreenState extends State<PairScreen> {
       final info = link.info;
       if ((info['wifi'] ?? '').toString().isNotEmpty) _ssid.text = info['wifi'];
       if ((info['name'] ?? '').toString().isNotEmpty) _name.text = info['name'];
-      if (info['mode'] == 'ble' || !widget.cloud.signedIn) _bleOnly = true;
+      _bleOnly = info['mode'] != 'cloud' || !widget.cloud.signedIn;
       setState(() => _step = _Step.form);
     } catch (e) {
       setState(() {
@@ -187,7 +187,7 @@ class _PairScreenState extends State<PairScreen> {
           children: [
             Text(
               'Short-press the front button on the dispenser. Its light blinks once a second for 5 minutes '
-              'while it waits for the phone. A brand-new dispenser does this by itself when the batteries go in.',
+              'while it waits for the phone. Bluetooth only turns on after this press.',
               style: t.bodyMedium,
             ),
             const SizedBox(height: 16),

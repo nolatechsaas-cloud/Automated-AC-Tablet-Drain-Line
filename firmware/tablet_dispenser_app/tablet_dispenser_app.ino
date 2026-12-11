@@ -7,7 +7,8 @@
 
   Front button (only power and pairing):
     - hold 3 s            = power on / power off. Off = deep sleep, no doses, only the button wakes it.
-    - short press         = pairing mode for 5 minutes (Bluetooth on, LED blinks once a second).
+    - short press         = pairing mode for 5 minutes (Bluetooth on, LED blinks once a second). This is the ONLY
+                            way Bluetooth turns on: a new dispenser also waits for this press.
                             While pairing it also syncs with the app every 30 s, so app commands act at once.
                             Short press again ends pairing early.
   Everything else (drop now, refilled, dose interval, name) is done in the app.
@@ -18,8 +19,9 @@
   Two modes, picked in the app when you add the dispenser:
   - Bluetooth only: no Wi-Fi, no account. Short-press the button, then the app connects directly to read the
     status and to drop, test-drop, refill or change the interval. The phone sets the clock each time it connects.
-    The dispenser only wakes for doses. If the batteries come out the clock stops (no coin cell): on the next
-    start it opens the Bluetooth window by itself and doses wait until the phone has connected once.
+    The dispenser only wakes for doses. Bluetooth only ever turns on after a button press (setup or changes).
+    If the batteries come out the clock stops (no coin cell): it carries on from the last time it saved, so the
+    schedule only slips by the minutes the batteries were out; the phone corrects it the next time it connects.
   - Wi-Fi + app (below).
 
   Cloud: Firebase Realtime Database (your own free Firebase project), REST over HTTPS.
@@ -49,7 +51,7 @@
 #include <driver/gpio.h>
 #include <time.h>
 
-#define FW_VERSION "app-1.1.0"
+#define FW_VERSION "app-1.2.0"
 
 // ---------------- settings ----------------
 const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
@@ -96,6 +98,7 @@ const uint32_t TIME_MIN = 1767225600UL;     // 2026-01-01
 
 RTC_DS3231 rtc;
 bool rtcOk = false;
+bool clockEstimated = false;                // clock restored from flash after a battery swap (not yet corrected)
 int8_t phase = 0;
 long posSteps = 0;
 
@@ -256,6 +259,7 @@ void syncTime() {                           // NTP -> DS3231 if it's off by more
   struct tm t; if (!getLocalTime(&t, 5000)) return;
   time_t n = time(nullptr);
   if (rtcOk && n > (time_t)TIME_MIN && labs((long)(n - (time_t)nowUnix())) > 2) rtc.adjust(DateTime((uint32_t)n));
+  if (n > (time_t)TIME_MIN) clockEstimated = false;
   if (nextDue < TIME_MIN) scheduleNext(false);   // first time we know the date
 }
 
@@ -394,6 +398,7 @@ String infoJson() {
   d["battery_v"] = round(batteryVolts() * 100) / 100.0;
   d["wifi"] = cfgSsid; d["paired"] = configured(); d["result"] = lastResult;
   d["mode"] = bleOnly ? "ble" : "cloud";
+  d["clock"] = nowUnix() < TIME_MIN ? "unset" : clockEstimated ? "estimated" : "ok";
   d["on"] = powered ? true : false; d["status"] = statusText();
   d["next_due"] = nextDue; d["last_drop"] = lastDrop; d["device_time"] = nowUnix();
   d["interval_days"] = intervalDays; d["checkin_hours"] = checkinHours;
@@ -457,6 +462,7 @@ bool handleBle(const String &m, bool &wifiKeep) {
   if (m.startsWith("time=")) {               // phone's clock (unix s, UTC); needed in Bluetooth-only mode
     uint32_t t = strtoul(m.substring(5).c_str(), nullptr, 10);
     if (rtcOk && t > TIME_MIN && labs((long)(t - nowUnix())) > 2) rtc.adjust(DateTime(t));
+    if (t > TIME_MIN) clockEstimated = false;
     if (nextDue < TIME_MIN) scheduleNext(false);
     pushInfo(); return true;
   }
@@ -515,6 +521,7 @@ bool pairingMode() {
 const gpio_num_t HELD[] = {GPIO_NUM_4, GPIO_NUM_5, GPIO_NUM_6, GPIO_NUM_7, GPIO_NUM_10, GPIO_NUM_20};
 
 void goSleep(uint32_t secs) {               // secs 0 = button only
+  if (nowUnix() >= TIME_MIN) prefs.putULong("seen", nowUnix());   // last known time, for after a battery swap
   rtcOff();
   motorOff();
   digitalWrite(PIN_LED, LOW);
@@ -571,6 +578,13 @@ void setup() {
   loadState();
   rtcOn();
   rtcOk = rtc.begin();
+  // Batteries were out (the clock chip has no coin cell, so it stopped): carry on from the last time we saw,
+  // so the dose schedule continues (it only loses the minutes the batteries were out). The phone or the
+  // internet corrects it at the next connection.
+  if (rtcOk && (rtc.lostPower() || nowUnix() < TIME_MIN)) {
+    uint32_t seen = prefs.getULong("seen", 0);
+    if (seen >= TIME_MIN) { rtc.adjust(DateTime(seen + 60)); clockEstimated = true; }
+  }
   if (!rtcOk) blink(5, 50, 50);
 
   esp_sleep_wakeup_cause_t why = esp_sleep_get_wakeup_cause();
@@ -592,8 +606,7 @@ void setup() {
     blink(2, 100, 100);
     if (rtcOk) { rtc.disable32K(); rtc.writeSqwPinMode(DS3231_OFF); }
     scheduleNext(false);
-    if (!configured()) pairing = true;       // brand new: wait for the app
-    if (bleOnly && nowUnix() < TIME_MIN) pairing = true;   // clock lost (batteries out): wait for the phone to set it
+    // Bluetooth only ever turns on from a button press (bryan, 2026-12-11), never by itself here.
   }
 
   doseIfDue();

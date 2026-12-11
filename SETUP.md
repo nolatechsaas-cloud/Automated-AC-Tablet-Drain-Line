@@ -2,7 +2,11 @@
 
 Your own Android app for the v2 Wi-Fi dispenser. It replaces Blynk.
 
-**Two modes, picked per dispenser when you add it:**
+**Bluetooth is the normal mode.** Bluetooth only turns on when you short-press the dispenser's button,
+to set it up or change something. The rest of the time the radio is off and it just doses.
+Wi-Fi + alerts is optional, for watching it away from home.
+
+**Two modes, picked per dispenser when you add it (Bluetooth is the default):**
 
 | | Bluetooth only | Wi-Fi + alerts |
 |---|---|---|
@@ -12,9 +16,10 @@ Your own Android app for the v2 Wi-Fi dispenser. It replaces Blynk.
 | Battery use | Lowest (only wakes for doses) | A bit more (checks in every 6 h) |
 | Clock | Set from your phone every time it connects | Internet time |
 
-For Bluetooth only you can skip steps 1 and 3 below: on the app's first screen tap **Bluetooth only (no account)**.
-After a battery change in Bluetooth-only mode the clock is lost (the board has no coin cell): the dispenser opens its
-Bluetooth window by itself, and doses wait until your phone has connected once (just open it in the app).
+For Bluetooth only, skip steps 1 and 3 below: the app opens straight on your dispenser list.
+After a battery change the clock chip restarts (the board has no coin cell): the dispenser carries on from the last
+time it saved, so the schedule only slips by the minutes the batteries were out. Your phone sets the exact time
+the next time you connect. You don't need to connect after a battery change.
 
 - **App** (`app/`, Flutter): shows each dispenser (tablets left, battery, next dose, last drop),
   lets you **Drop now**, mark **Refilled**, change the **dose interval**, **check-in time** and **name**,
@@ -46,7 +51,7 @@ So **Drop now / Refilled / settings run at the next check-in**. To make it happe
 | Short press while pairing | Ends pairing early | stops |
 | Short press while off | Nothing (it's off) | 1 tiny flash |
 
-Putting batteries in always turns it on. A brand-new dispenser (never paired) goes straight into pairing mode.
+Putting batteries in always turns it on. Bluetooth never turns on by itself, a new dispenser included: short-press to pair.
 Other lights: 3 fast = Wi-Fi + account OK, 6 fast = setup failed, 5 fast at start = clock chip not found.
 
 ---
@@ -73,8 +78,9 @@ Keep these two values for step 3.
   A new build installs over the old one and keeps your sign-in.
 - Or build it yourself: install Flutter, then `cd app && flutter build apk --release`.
 
-## 3. First start of the app
+## 3. Optional: Wi-Fi + alerts account
 
+Only if you want to watch it away from home. App menu (top right) > **Optional: Wi-Fi + alerts away from home**:
 1. Paste the **Web API key** and **database URL**.
 2. Type your email and a password, tap **Create account (first time)**. Next time use **Sign in**.
 3. Allow notifications when asked.
@@ -95,15 +101,14 @@ Batteries **out** first (board limit: never USB and AAs together). Lower the bot
 
 ## 5. Add the dispenser in the app
 
-1. Batteries in. A new dispenser starts blinking once a second by itself (pairing).
-   Already set up? Short-press the front button.
+1. Batteries in (2 blinks), then short-press the front button: the light blinks once a second (Bluetooth on for 5 minutes).
 2. App: **Add dispenser**, allow Bluetooth. Tap the `Dispenser-xxxx` that shows up.
 3. Give it a name and pick **Bluetooth only** or **Wi-Fi + alerts**.
    Wi-Fi: type your **2.4 GHz** Wi-Fi name and password, **Connect dispenser**.
    It joins Wi-Fi, signs in and checks in (about 20 s). Three fast blinks = done.
    Bluetooth only: tap **Connect dispenser**; it takes the phone's clock and is done at once.
 4. Optional: **Test drop** while still connected. Then **Done**.
-5. Load the carousel (up to 9 tablets) and tap **Refilled** (choose how many tablets you loaded).
+5. Load the carousel (7 tablets on the 7-slot carousel) and tap **Refilled** (choose how many tablets you loaded).
 
 Changing Wi-Fi or switching modes later: short-press the button and do **Add dispenser** again. Same dispenser, same doses.
 

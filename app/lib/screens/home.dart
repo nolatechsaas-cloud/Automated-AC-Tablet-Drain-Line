@@ -70,6 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (mounted) setState(() {});
+    if (widget.cloud.signedIn) unawaited(initAlerts().catchError((_) {}));
     _refresh();
   }
 
@@ -96,7 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     PopupMenuItem(enabled: false, child: Text(widget.cloud.email)),
                     const PopupMenuItem(value: 'out', child: Text('Sign out')),
                   ]
-                : [const PopupMenuItem(value: 'cloud', child: Text('Set up Wi-Fi account (for alerts)'))],
+                : [const PopupMenuItem(value: 'cloud', child: Text('Optional: Wi-Fi + alerts away from home'))],
           ),
         ],
       ),
