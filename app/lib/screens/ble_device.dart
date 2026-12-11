@@ -210,6 +210,8 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
   Future<void> _settings() async {
     final name = TextEditingController(text: _d.name);
     var interval = _d.intervalDays.toDouble();
+    var testOn = _d.testMinutes > 0;
+    final testMin = TextEditingController(text: '${_d.testMinutes > 0 ? _d.testMinutes : 10}');
     final r = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -227,6 +229,20 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
               Text('One tablet every ${interval.round()} days'),
               Slider(value: interval, min: 1, max: 90, divisions: 89, onChanged: (v) => set(() => interval = v)),
               Text('Counted from the last drop.', style: Theme.of(c).textTheme.bodySmall),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Test mode'),
+                subtitle: const Text('Drop every few minutes instead of days. Turn off when done.'),
+                value: testOn,
+                onChanged: (v) => set(() => testOn = v),
+              ),
+              if (testOn)
+                TextField(
+                  controller: testMin,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Drop every (minutes, 2-1440)'),
+                ),
             ],
           ),
           actions: [
@@ -241,6 +257,8 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
       final n = name.text.trim();
       if (n.isNotEmpty && n != _d.name) await l.rename(n);
       if (interval.round() != _d.intervalDays) await l.setInterval(interval.round());
+      final tm = testOn ? (int.tryParse(testMin.text.trim()) ?? 10).clamp(2, 1440) : 0;
+      if (tm != _d.testMinutes) await l.setTestMinutes(tm);
     }, 'Saved');
   }
 
@@ -372,7 +390,7 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
                 ListTile(
                   leading: const Icon(Icons.repeat),
                   title: const Text('Dose interval'),
-                  trailing: Text('every ${d.intervalDays} days'),
+                  trailing: Text(d.intervalText),
                 ),
                 ListTile(
                   leading: const Icon(Icons.battery_std),

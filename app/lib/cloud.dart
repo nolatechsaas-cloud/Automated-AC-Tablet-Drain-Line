@@ -33,6 +33,9 @@ class Device {
   String get status => (state['status'] ?? 'Unknown').toString();
   bool get on => state['on'] != false;
   int get intervalDays => (state['interval_days'] as num?)?.toInt() ?? 30;
+  /// >0 = test mode on the dispenser: one drop every this many minutes.
+  int get testMinutes => (state['test_minutes'] as num?)?.toInt() ?? 0;
+  String get intervalText => testMinutes > 0 ? 'every $testMinutes min (test)' : 'every $intervalDays days';
   int get checkinHours => (state['checkin_hours'] as num?)?.toInt() ?? 6;
   String get fw => (state['fw'] ?? '').toString();
 

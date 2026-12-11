@@ -58,7 +58,7 @@
 #include <esp_bt.h>
 #include "soc/rtc_cntl_reg.h"
 
-#define FW_VERSION "app-1.6.3"
+#define FW_VERSION "app-1.7.0"
 
 // ---------------- settings ----------------
 #ifndef DOSE_TEST_MINUTES
@@ -123,6 +123,7 @@ void loadState() {
   powered = prefs.getUChar("pwr", 0);         // a brand-new unit starts OFF: a short press turns it on
   intervalDays = prefs.getUShort("ivl", 30);
   checkinHours = prefs.getUChar("chk", 6);
+  testMinutes = prefs.getUShort("tmin", DOSE_TEST_MINUTES);
   cfgSsid = prefs.getString("ssid", ""); cfgPass = prefs.getString("pass", "");
   cfgKey = prefs.getString("key", "");   cfgDb = prefs.getString("db", "");
   cfgTok = prefs.getString("tok", "");   cfgUid = prefs.getString("uid", "");
@@ -168,7 +169,9 @@ void rtcOn()  { pinMode(PIN_RTC_PWR, OUTPUT); digitalWrite(PIN_RTC_PWR, HIGH); d
 void rtcOff() { Wire.end(); digitalWrite(PIN_RTC_PWR, LOW); }
 uint32_t nowUnix() { return rtcOk ? rtc.now().unixtime() : 0; }
 
-uint32_t intervalSecs() { return DOSE_TEST_MINUTES > 0 ? 60UL * DOSE_TEST_MINUTES : 86400UL * intervalDays; }
+// Test mode (set from the app, Settings > Test mode): one drop every N minutes instead of every N days. 0 = off.
+uint16_t testMinutes = 0;
+uint32_t intervalSecs() { return testMinutes > 0 ? 60UL * testMinutes : 86400UL * intervalDays; }
 
 void scheduleNext(bool afterDrop) {
   uint32_t n = nowUnix();
@@ -371,7 +374,7 @@ bool reportState() {
   d["next_due"] = nextDue;
   d["last_drop"] = lastDrop;
   d["device_time"] = nowUnix();
-  d["interval_days"] = intervalDays;
+  d["interval_days"] = intervalDays; d["test_minutes"] = testMinutes;
   d["checkin_hours"] = checkinHours;
   d["fw"] = FW_VERSION;
   d["rssi"] = WiFi.RSSI();
@@ -453,7 +456,7 @@ String infoJson() {
   d["clock"] = nowUnix() < TIME_MIN ? "unset" : clockEstimated ? "estimated" : "ok";
   d["on"] = powered ? true : false; d["status"] = statusText();
   d["next_due"] = nextDue; d["last_drop"] = lastDrop; d["device_time"] = nowUnix();
-  d["interval_days"] = intervalDays; d["checkin_hours"] = checkinHours;
+  d["interval_days"] = intervalDays; d["checkin_hours"] = checkinHours; d["test_minutes"] = testMinutes;
   String s; serializeJson(d, s); return s;
 }
 void pushInfo() { if (!infoChar) return; infoChar->setValue(infoJson().c_str()); if (bleConnected) infoChar->notify(); }
@@ -536,6 +539,11 @@ bool handleBle(const String &m, bool &wifiKeep) {
   }
   if (m.startsWith("interval=")) {
     int v = m.substring(9).toInt(); if (v >= 1 && v <= 120) { intervalDays = v; rescheduleForInterval(); }
+    pushInfo(); return true;
+  }
+  if (m.startsWith("testmin=")) {          // test mode: drop every N minutes (2-1440), 0 = back to days
+    int v = m.substring(8).toInt();
+    if (v == 0 || (v >= 2 && v <= 1440)) { testMinutes = v; prefs.putUShort("tmin", testMinutes); rescheduleForInterval(); }
     pushInfo(); return true;
   }
   if (m.startsWith("refill=")) { refilled(m.substring(7).toInt()); pushInfo(); return true; }

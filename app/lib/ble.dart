@@ -160,6 +160,8 @@ class DispenserLink {
   Future<void> testDrop() => _send('testdrop');
   Future<void> refill(int n) => _send('refill=$n');
   Future<void> setInterval(int days) => _send('interval=$days');
+  /// Test mode: one drop every [minutes] (2-1440); 0 turns it off. Needs firmware 1.7.0+.
+  Future<void> setTestMinutes(int minutes) => _send('testmin=$minutes');
   Future<void> rename(String name) => _sendField('name', name);
   Future<void> requestStatus() => _send('status');
 
