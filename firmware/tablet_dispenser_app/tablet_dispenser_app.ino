@@ -58,7 +58,7 @@
 #include <esp_bt.h>
 #include "soc/rtc_cntl_reg.h"
 
-#define FW_VERSION "app-1.6.2"
+#define FW_VERSION "app-1.6.3"
 
 // ---------------- settings ----------------
 #ifndef DOSE_TEST_MINUTES
@@ -266,8 +266,31 @@ bool doseIfDue() { if (!doseDue()) return false; dispense(); scheduleNext(true);
 // triggered" right after advertising started, on USB and on batteries). While the radio (Bluetooth or Wi-Fi) is on
 // we turn the brownout reset off and use low transmit power; it's turned back on when the radio stops.
 uint32_t bodSaved = 0; bool bodOff = false, bleActive = false;
-void brownoutOff() { if (!bodOff) { bodSaved = READ_PERI_REG(RTC_CNTL_BROWN_OUT_REG); WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0); bodOff = true; } }
-void brownoutOn()  { if (bodOff) { WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, bodSaved); bodOff = false; } }
+// 1.6.2 only cleared the detector register, but on the C3 the "E BOD" restart comes from the brownout
+// INTERRUPT (its handler calls esp_restart), so that has to be masked too (bryan's log, 1.6.2).
+#ifndef RTC_CNTL_BROWN_OUT_INT_ENA
+#define RTC_CNTL_BROWN_OUT_INT_ENA (BIT(9))
+#endif
+#ifndef RTC_CNTL_BROWN_OUT_INT_CLR
+#define RTC_CNTL_BROWN_OUT_INT_CLR (BIT(9))
+#endif
+uint32_t bodIntSaved = 0;
+void brownoutOff() {
+  if (bodOff) return;
+  bodIntSaved = READ_PERI_REG(RTC_CNTL_INT_ENA_REG) & RTC_CNTL_BROWN_OUT_INT_ENA;
+  CLEAR_PERI_REG_MASK(RTC_CNTL_INT_ENA_REG, RTC_CNTL_BROWN_OUT_INT_ENA);
+  WRITE_PERI_REG(RTC_CNTL_INT_CLR_REG, RTC_CNTL_BROWN_OUT_INT_CLR);
+  bodSaved = READ_PERI_REG(RTC_CNTL_BROWN_OUT_REG); WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
+  bodOff = true;
+}
+void brownoutOn() {
+  if (!bodOff) return;
+  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, bodSaved);
+  delay(5);
+  WRITE_PERI_REG(RTC_CNTL_INT_CLR_REG, RTC_CNTL_BROWN_OUT_INT_CLR);   // drop anything latched while it was off
+  if (bodIntSaved) SET_PERI_REG_MASK(RTC_CNTL_INT_ENA_REG, RTC_CNTL_BROWN_OUT_INT_ENA);
+  bodOff = false;
+}
 
 // ---------------- Wi-Fi ----------------
 bool wifiUp() {
