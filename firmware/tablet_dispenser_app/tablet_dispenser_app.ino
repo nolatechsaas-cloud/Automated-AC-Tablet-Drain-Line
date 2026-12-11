@@ -55,8 +55,10 @@
 #include <driver/gpio.h>
 #include <time.h>
 #include <esp_system.h>
+#include <esp_bt.h>
+#include "soc/rtc_cntl_reg.h"
 
-#define FW_VERSION "app-1.6.1"
+#define FW_VERSION "app-1.6.2"
 
 // ---------------- settings ----------------
 #ifndef DOSE_TEST_MINUTES
@@ -424,11 +426,23 @@ String infoJson() {
 }
 void pushInfo() { if (!infoChar) return; infoChar->setValue(infoJson().c_str()); if (bleConnected) infoChar->notify(); }
 
+// The board's 3.3 V rail dips when the radio transmits (bryan's log 2026-12-11: "Brownout detector was
+// triggered" right after advertising started, on USB and on batteries). While Bluetooth is on we turn the
+// brownout reset off and use low transmit power; it's turned back on when Bluetooth stops.
+uint32_t bodSaved = 0; bool bodOff = false;
+void brownoutOff() { if (!bodOff) { bodSaved = READ_PERI_REG(RTC_CNTL_BROWN_OUT_REG); WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0); bodOff = true; } }
+void brownoutOn()  { if (bodOff) { WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, bodSaved); bodOff = false; } }
+
 void bleStart() {
+  brownoutOff();
   bleQ = xQueueCreate(24, sizeof(BleMsg));
   String name = "Dispenser-" + devId.substring(devId.length() - 4);
   BLEDevice::init(name.c_str());
   BLEDevice::setMTU(517);
+  // low transmit power (0 dBm, was the default +9): far less current per packet, still fine across a room
+  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_N0);
+  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_N0);
+  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_CONN_HDL0, ESP_PWR_LVL_N0);
   BLEServer *srv = BLEDevice::createServer();
   srv->setCallbacks(new SrvCb());
   BLEService *svc = srv->createService(BLE_SERVICE);
@@ -450,11 +464,11 @@ void bleStart() {
   adv->setAdvertisementData(ad);
   adv->setScanResponseData(sr);
   adv->setScanResponse(true);
-  adv->setMinInterval(0x40);                // ~40 ms adverts: found quickly
-  adv->setMaxInterval(0x60);
+  adv->setMinInterval(0xA0);                // ~100-150 ms adverts: still found in a second or two, fewer current bursts
+  adv->setMaxInterval(0xF0);
   BLEDevice::startAdvertising();
 }
-void bleStop() { BLEDevice::deinit(false); infoChar = nullptr; }
+void bleStop() { BLEDevice::deinit(false); infoChar = nullptr; delay(50); brownoutOn(); }
 
 String *cfgField(const String &k) {
   if (k == "ssid") return &cfgSsid; if (k == "pass") return &cfgPass; if (k == "key") return &cfgKey;
@@ -647,6 +661,7 @@ void powerOff() {
 }
 
 void setup() {
+  setCpuFrequencyMhz(80);                    // 80 MHz is plenty and draws less (helps the 3.3 V rail when the radio is on)
   Serial.begin(115200);                      // USB log (only when USB is plugged in): helps when something doesn't work
   for (auto g : HELD) gpio_hold_dis(g);
   pinMode(PIN_AIN1, OUTPUT); pinMode(PIN_AIN2, OUTPUT); pinMode(PIN_BIN1, OUTPUT); pinMode(PIN_BIN2, OUTPUT);
