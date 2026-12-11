@@ -262,17 +262,26 @@ void refilled(uint8_t loaded) {
 bool doseDue() { return powered && rtcOk && nextDue >= TIME_MIN && nowUnix() + 60 >= nextDue && dosesGiven < SLOTS; }
 bool doseIfDue() { if (!doseDue()) return false; dispense(); scheduleNext(true); return true; }
 
+// The board's 3.3 V rail dips when the radio transmits (bryan's log 2026-12-11: "Brownout detector was
+// triggered" right after advertising started, on USB and on batteries). While the radio (Bluetooth or Wi-Fi) is on
+// we turn the brownout reset off and use low transmit power; it's turned back on when the radio stops.
+uint32_t bodSaved = 0; bool bodOff = false, bleActive = false;
+void brownoutOff() { if (!bodOff) { bodSaved = READ_PERI_REG(RTC_CNTL_BROWN_OUT_REG); WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0); bodOff = true; } }
+void brownoutOn()  { if (bodOff) { WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, bodSaved); bodOff = false; } }
+
 // ---------------- Wi-Fi ----------------
 bool wifiUp() {
   if (WiFi.status() == WL_CONNECTED) return true;
   if (!cfgSsid.length()) return false;
+  brownoutOff();
   WiFi.mode(WIFI_STA);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);       // lower peak current (the 3.3 V rail dips at full power)
   WiFi.begin(cfgSsid.c_str(), cfgPass.c_str());
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < WIFI_TIMEOUT_MS) delay(100);
   return WiFi.status() == WL_CONNECTED;
 }
-void wifiDown() { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); }
+void wifiDown() { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); if (!bleActive) { delay(50); brownoutOn(); } }
 
 void syncTime() {                           // NTP -> DS3231 if it's off by more than 2 s
   configTime(0, 0, "pool.ntp.org", "time.google.com");
@@ -426,15 +435,8 @@ String infoJson() {
 }
 void pushInfo() { if (!infoChar) return; infoChar->setValue(infoJson().c_str()); if (bleConnected) infoChar->notify(); }
 
-// The board's 3.3 V rail dips when the radio transmits (bryan's log 2026-12-11: "Brownout detector was
-// triggered" right after advertising started, on USB and on batteries). While Bluetooth is on we turn the
-// brownout reset off and use low transmit power; it's turned back on when Bluetooth stops.
-uint32_t bodSaved = 0; bool bodOff = false;
-void brownoutOff() { if (!bodOff) { bodSaved = READ_PERI_REG(RTC_CNTL_BROWN_OUT_REG); WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0); bodOff = true; } }
-void brownoutOn()  { if (bodOff) { WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, bodSaved); bodOff = false; } }
-
 void bleStart() {
-  brownoutOff();
+  brownoutOff(); bleActive = true;
   bleQ = xQueueCreate(24, sizeof(BleMsg));
   String name = "Dispenser-" + devId.substring(devId.length() - 4);
   BLEDevice::init(name.c_str());
@@ -468,7 +470,7 @@ void bleStart() {
   adv->setMaxInterval(0xF0);
   BLEDevice::startAdvertising();
 }
-void bleStop() { BLEDevice::deinit(false); infoChar = nullptr; delay(50); brownoutOn(); }
+void bleStop() { BLEDevice::deinit(false); infoChar = nullptr; bleActive = false; delay(50); brownoutOn(); }
 
 String *cfgField(const String &k) {
   if (k == "ssid") return &cfgSsid; if (k == "pass") return &cfgPass; if (k == "key") return &cfgKey;
