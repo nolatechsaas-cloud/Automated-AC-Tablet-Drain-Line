@@ -5,21 +5,23 @@
   Libraries: RTClib (Adafruit), ArduinoJson (Benoit Blanchon, v7).
   Nothing to fill in: Wi-Fi and the app account are sent from the phone app over Bluetooth.
 
-  Front button (only power and Bluetooth), bryan 2026-12-11:
+  Front button (only power and Bluetooth), bryan 2026-12-11 (the usual gadget layout):
     - short press         = turn ON (2 blinks). Already on: 2 quick blinks, nothing else. A new unit ships OFF.
-    - hold 3 s, let go    = turn OFF (light comes on at 3 s). Off = deep sleep, no doses, only the button wakes it.
-    - hold 10 s           = Bluetooth on for 10 minutes (light flickers at 10 s; then a blink every second,
+    - hold 5 s, let go    = Bluetooth on for 10 minutes (light goes solid at 5 s; then a blink every second,
                             solid while the phone is connected). The ONLY way Bluetooth turns on (except bench mode
                             on USB). While on Bluetooth it also syncs with the app every 30 s in Wi-Fi mode.
                             Short press ends it early.
-    - batteries in        = back to how it was (on or off).
+    - hold 10 s, let go   = factory reset (light flickers at 10 s; 10 fast blinks): wipes Wi-Fi, account, name,
+                            mode, dose count and schedule, stays on.
+    - no off button: batteries out is the only "off" (OFF_BY_HOLD = true brings back hold 3 s = off).
+    - batteries in        = back to how it was (on, or off for a brand-new unit).
   Everything else (drop now, refilled, dose interval, name) is done in the app.
 
   Dosing (as before): one tablet every DOSE interval (default 30 days) counted from the last drop.
   The due time is kept in flash and the DS3231 keeps time, so a battery change doesn't reset it.
 
   Two modes, picked in the app when you add the dispenser:
-  - Bluetooth only: no Wi-Fi, no account. Hold the button 10 s, then the app connects directly to read the
+  - Bluetooth only: no Wi-Fi, no account. Hold the button 5 s, then the app connects directly to read the
     status and to drop, test-drop, refill or change the interval. The phone sets the clock each time it connects.
     The dispenser only wakes for doses. Bluetooth only ever turns on after a button press (setup or changes).
     If the batteries come out the clock stops (no coin cell): it carries on from the last time it saved, so the
@@ -53,7 +55,7 @@
 #include <driver/gpio.h>
 #include <time.h>
 
-#define FW_VERSION "app-1.5.0"
+#define FW_VERSION "app-1.6.0"
 
 // ---------------- settings ----------------
 const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
@@ -71,9 +73,10 @@ const float    DIVIDER = (1000.0 + 330.0) / 330.0;
 const uint32_t WIFI_TIMEOUT_MS = 15000;
 const uint32_t PAIR_MS = 10UL * 60UL * 1000UL;   // Bluetooth window after a short press; stays open while the phone is connected
 const uint32_t PAIR_SYNC_MS = 30000;
-const uint32_t HOLD_MS = 3000;              // hold this long and let go = power off
-const uint32_t BT_HOLD_MS = 10000;          // hold this long = Bluetooth on (setup / changes)
-const bool     OFF_BY_HOLD = true;          // false = no off button (batteries out is the only "off")
+const uint32_t HOLD_MS = 3000;              // only used if OFF_BY_HOLD (hold and let go = power off)
+const uint32_t BT_HOLD_MS = 5000;           // hold this long, let go = Bluetooth on (setup / changes)
+const uint32_t RESET_HOLD_MS = 10000;       // hold this long, let go = factory reset
+const bool     OFF_BY_HOLD = false;         // bryan 2026-12-11: no off button (batteries out is the only "off")
 
 // ---------------- pins (pcb_wifi/board.py) ----------------
 const uint8_t PIN_SDA = 0, PIN_SCL = 8;
@@ -500,7 +503,7 @@ bool handleBle(const String &m, bool &wifiKeep) {
   return true;
 }
 
-// returns true if the user asked to power off (held the button 3 s)
+// returns true if the user asked to power off (held the button 3 s, only if OFF_BY_HOLD)
 bool pairingMode() {
   Serial.println("[ble] starting Bluetooth window");
   digitalWrite(PIN_LED, HIGH); delay(400); digitalWrite(PIN_LED, LOW);   // 1 long flash = Bluetooth starting
@@ -583,19 +586,34 @@ void sleepUntilNext() {
   goSleep(s);
 }
 
-// button pressed at wake: returns ms held (stops at HOLD_MS and lights the LED as feedback)
+// button pressed at wake: returns ms held. Light: dark up to 5 s, solid from 5 s ("let go = Bluetooth"),
+// fast flicker from 10 s ("let go = factory reset").
 uint32_t pressLength() {
-  // light stays dark up to 3 s; solid from 3 s ("let go now = off"); fast flicker from 10 s ("let go = Bluetooth")
   uint32_t t0 = millis();
   while (digitalRead(PIN_BUTTON) == LOW) {
     uint32_t h = millis() - t0;
-    if (h >= BT_HOLD_MS) digitalWrite(PIN_LED, (h / 80) % 2);
+    if (h >= RESET_HOLD_MS) digitalWrite(PIN_LED, (h / 80) % 2);
+    else if (h >= BT_HOLD_MS) digitalWrite(PIN_LED, HIGH);
     else if (h >= HOLD_MS && OFF_BY_HOLD) digitalWrite(PIN_LED, HIGH);
     if (h > 20000) break;                    // stuck button: stop waiting
     delay(5);
   }
   digitalWrite(PIN_LED, LOW);
   return millis() - t0;
+}
+
+// Factory reset: wipes Wi-Fi, account, name, mode, dose count and schedule. Keeps the last known time
+// (so the clock survives) and stays ON. The schedule starts again when the phone sets it up.
+void factoryReset() {
+  Serial.println("[reset] factory reset");
+  uint32_t seen = nowUnix() >= TIME_MIN ? nowUnix() : prefs.getULong("seen", 0);
+  prefs.clear();
+  if (seen >= TIME_MIN) prefs.putULong("seen", seen);
+  prefs.putUChar("pwr", 1);
+  blink(10, 40, 40);                         // 10 fast blinks = reset done
+  prefs.end();
+  delay(200);
+  ESP.restart();                             // starts like new (2 blinks = on)
 }
 
 void powerOn() {
@@ -645,8 +663,10 @@ void setup() {
   if (why == ESP_SLEEP_WAKEUP_GPIO) {
     uint32_t p = pressLength();
     Serial.printf("[wake] button, held %lu ms, powered=%d, mode=%s\n", (unsigned long)p, powered, bleOnly ? "ble" : "cloud");
-    // Button (bryan, 2026-12-11): short press = ON, hold 10 s = Bluetooth (setup/changes), hold 3 s + let go = OFF.
-    if (p >= BT_HOLD_MS) {
+    // Button (bryan, 2026-12-11): short press = ON, hold 5 s = Bluetooth (setup/changes), hold 10 s = factory reset.
+    if (p >= RESET_HOLD_MS) {
+      factoryReset();                        // never returns
+    } else if (p >= BT_HOLD_MS) {
       if (!powered) powerOn();
       pairing = true;
     } else if (!powered) {

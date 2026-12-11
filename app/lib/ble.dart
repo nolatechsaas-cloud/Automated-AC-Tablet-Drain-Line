@@ -1,5 +1,5 @@
 // Bluetooth pairing with the dispenser (it advertises only while in pairing mode:
-// hold its front button 10 s until the light flickers, then it blinks once a second for 10 minutes).
+// hold its front button 5 s until the light goes solid, then it blinks once a second for 10 minutes).
 // UUIDs and the text protocol must match the firmware (tablet_dispenser_app.ino).
 import 'dart:async';
 import 'dart:convert';

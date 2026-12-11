@@ -241,7 +241,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
                     const _Hint(
                       icon: Icons.wifi_off,
                       text:
-                          "It hasn't checked in for a while. Check the batteries and Wi-Fi, or hold its button 10 s to open Bluetooth.",
+                          "It hasn't checked in for a while. Check the batteries and Wi-Fi, or hold its button 5 s to open Bluetooth.",
                     ),
                   const SizedBox(height: 16),
                   Card(
@@ -318,7 +318,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
                             Text(
                               'It runs at the next check-in'
                               '${d.nextCheckin == null ? '' : ' (about ${dateTime(d.nextCheckin)})'}. '
-                              'To do it now, hold the front button 10 s (light flickers): it syncs right away.',
+                              'To do it now, hold the front button 5 s (light goes solid): it syncs right away.',
                               style: t.bodySmall,
                             ),
                           ],

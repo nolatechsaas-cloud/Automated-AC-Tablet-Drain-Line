@@ -36,10 +36,21 @@ class Device {
   int get checkinHours => (state['checkin_hours'] as num?)?.toInt() ?? 6;
   String get fw => (state['fw'] ?? '').toString();
 
-  /// 4 x AA: about 6.2 V new, the dispenser calls 5.0 V "low".
+  /// 4 x AA alkaline, read while the dispenser is awake (radio on, so a little under the no-load voltage).
+  /// Fresh cells read about 6.0-6.2 V there, so 6.0 V and up is 100%. Alkaline voltage drops fast at first
+  /// and then flattens, so this follows a discharge curve instead of a straight line.
+  /// The dispenser reports "Low battery" below 5.0 V, which is 20% here.
+  static const _curve = <List<double>>[
+    [6.0, 100], [5.8, 90], [5.6, 80], [5.4, 65], [5.2, 45], [5.0, 20], [4.8, 10], [4.4, 0],
+  ];
   int get batteryPct {
-    final p = ((batteryV - 4.6) / (6.2 - 4.6) * 100).round();
-    return p.clamp(0, 100);
+    final v = batteryV;
+    if (v >= _curve.first[0]) return 100;
+    for (var i = 1; i < _curve.length; i++) {
+      final hi = _curve[i - 1], lo = _curve[i];
+      if (v >= lo[0]) return (lo[1] + (v - lo[0]) / (hi[0] - lo[0]) * (hi[1] - lo[1])).round();
+    }
+    return 0;
   }
 
   static DateTime? _unix(dynamic v) {

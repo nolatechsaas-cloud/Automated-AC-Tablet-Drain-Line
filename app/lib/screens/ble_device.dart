@@ -1,4 +1,4 @@
-// A Bluetooth-only dispenser: connect when you're near it (after holding its button 10 s),
+// A Bluetooth-only dispenser: connect when you're near it (after holding its button 5 s),
 // read its status and control it directly. Nothing goes through the internet.
 import 'dart:async';
 
@@ -111,7 +111,7 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
           setState(() {
             _phase = _Phase.notFound;
             _link = null;
-            _error = 'Disconnected. The Bluetooth window may have ended: hold the button 10 s and tap Connect.';
+            _error = 'Disconnected. The Bluetooth window may have ended: hold the button 5 s and tap Connect.';
           });
         }
       });
@@ -279,7 +279,7 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
           child: ListTile(
             leading: const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
             title: Text(_phase == _Phase.searching ? 'Looking for ${d.name}...' : 'Connecting...'),
-            subtitle: const Text('Hold the front button 10 s (light flickers) if its light is not blinking.'),
+            subtitle: const Text('Hold the front button 5 s (light goes solid) if its light is not blinking.'),
           ),
         );
       case _Phase.connected:
@@ -297,7 +297,7 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
           child: ListTile(
             leading: const Icon(Icons.bluetooth_disabled),
             title: Text(_error ?? 'Not found nearby'),
-            subtitle: const Text('Hold the front button 10 s until the light flickers, let go (it blinks once a second), then tap Connect.'),
+            subtitle: const Text('Hold the front button 5 s until the light goes solid, let go (it blinks once a second), then tap Connect.'),
             trailing: FilledButton(onPressed: _connect, child: const Text('Connect')),
           ),
         );

@@ -12,7 +12,9 @@ void main() {
     }, {});
     expect(d.name, 'Attic');
     expect(d.left, 7);
-    expect(d.batteryPct, 50);
+    expect(d.batteryPct, 65);
+    expect(Device("x", {"battery_v": 6.1}, {}).batteryPct, 100);
+    expect(Device("x", {"battery_v": 4.0}, {}).batteryPct, 0);
     expect(d.overdue, false);
     expect(d.nextCheckin, isNotNull);
   });
