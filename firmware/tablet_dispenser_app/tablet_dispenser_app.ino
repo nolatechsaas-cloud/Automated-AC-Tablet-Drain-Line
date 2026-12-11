@@ -54,8 +54,9 @@
 #include <esp_mac.h>
 #include <driver/gpio.h>
 #include <time.h>
+#include <esp_system.h>
 
-#define FW_VERSION "app-1.6.0"
+#define FW_VERSION "app-1.6.1"
 
 // ---------------- settings ----------------
 #ifndef DOSE_TEST_MINUTES
@@ -130,6 +131,14 @@ void saveState() {
   prefs.putUChar("doses", dosesGiven); prefs.putUChar("fault", fault);
   prefs.putULong("due", nextDue); prefs.putULong("last", lastDrop); prefs.putUChar("pwr", powered);
   prefs.putUShort("ivl", intervalDays); prefs.putUChar("chk", checkinHours);
+}
+// Breadcrumbs: a short log kept in flash of what happened while on batteries (no USB to print to).
+// Bench mode (USB from a PC) prints it, then clears it.
+void crumb(const String &c) {
+  String d = prefs.getString("dbg", "");
+  d += c; d += ' ';
+  if (d.length() > 400) d = d.substring(d.length() - 400);
+  prefs.putString("dbg", d);
 }
 void saveConfig() {
   prefs.putString("ssid", cfgSsid); prefs.putString("pass", cfgPass);
@@ -509,7 +518,9 @@ bool handleBle(const String &m, bool &wifiKeep) {
 bool pairingMode() {
   Serial.println("[ble] starting Bluetooth window");
   digitalWrite(PIN_LED, HIGH); delay(400); digitalWrite(PIN_LED, LOW);   // 1 long flash = Bluetooth starting
+  crumb("ble0");
   bleStart();
+  crumb("ble1 v" + String(batteryVolts(), 2));
   Serial.printf("[ble] advertising as Dispenser-%s\n", devId.substring(devId.length() - 4).c_str());
   uint32_t t0 = millis(), lastSync = 0, ledT = 0;
   bool wifiKeep = false, powerOff = false;
@@ -537,6 +548,7 @@ bool pairingMode() {
     delay(10);
   }
   digitalWrite(PIN_LED, LOW);
+  crumb(String("bleEnd ") + (millis() - t0) / 1000 + "s c" + (int)bleConnected);
   bleStop();
   wifiDown();
   return powerOff;
@@ -550,8 +562,11 @@ void logState(const char *tag) {
                 digitalRead(PIN_BUTTON) == LOW ? "pressed" : "up", atHome() ? "yes" : "no");
 }
 
-void benchMode(esp_sleep_wakeup_cause_t why) {
+void benchMode(esp_sleep_wakeup_cause_t why, const String &lastLog) {
   delay(1500);                               // time for the PC console to attach
+  Serial.printf("\n[bench] log from batteries (r=reset reason: 1 power-on, 3 software, 4 crash, 6/7 watchdog, 9 brownout;\n"
+                "        w=wake: 0 none, 4 timer, 7 button):\n[bench] %s\n", lastLog.length() ? lastLog.c_str() : "(empty)");
+  prefs.putString("dbg", "");
   Serial.printf("\n[bench] USB power: staying awake with Bluetooth on (wake cause %d)\n", (int)why);
   powered = 1; saveState();
   for (;;) {
@@ -566,6 +581,7 @@ void benchMode(esp_sleep_wakeup_cause_t why) {
 const gpio_num_t HELD[] = {GPIO_NUM_4, GPIO_NUM_5, GPIO_NUM_6, GPIO_NUM_7, GPIO_NUM_10, GPIO_NUM_20};
 
 void goSleep(uint32_t secs) {               // secs 0 = button only
+  crumb(String("sleep") + secs);
   if (nowUnix() >= TIME_MIN) prefs.putULong("seen", nowUnix());   // last known time, for after a battery swap
   rtcOff();
   motorOff();
@@ -642,6 +658,7 @@ void setup() {
   char id[20]; snprintf(id, sizeof id, "disp-%02x%02x%02x", mac[3], mac[4], mac[5]);
   devId = id;
   loadState();
+  String lastLog = prefs.getString("dbg", "");
   rtcOn();
   rtcOk = rtc.begin();
   // Batteries were out (the clock chip has no coin cell, so it stopped): carry on from the last time we saw,
@@ -655,15 +672,17 @@ void setup() {
 
   esp_sleep_wakeup_cause_t why = esp_sleep_get_wakeup_cause();
   bool pairing = false;
+  crumb(String("|boot r") + (int)esp_reset_reason() + " w" + (int)why);
 
   // Bench mode: on USB from a computer (batteries out), stay awake with Bluetooth on and print a log,
   // so setup and testing are easy and we can see what it does. Never happens on batteries.
   uint32_t u0 = millis();
   while (!HWCDC::isPlugged() && millis() - u0 < 600) delay(10);
-  if (HWCDC::isPlugged()) benchMode(why);
+  if (HWCDC::isPlugged()) benchMode(why, lastLog);
 
   if (why == ESP_SLEEP_WAKEUP_GPIO) {
     uint32_t p = pressLength();
+    crumb(String("p") + p + " pw" + powered + " v" + String(batteryVolts(), 2));
     Serial.printf("[wake] button, held %lu ms, powered=%d, mode=%s\n", (unsigned long)p, powered, bleOnly ? "ble" : "cloud");
     // Button (bryan, 2026-12-11): short press = ON, hold 5 s = Bluetooth (setup/changes), hold 10 s = factory reset.
     if (p >= RESET_HOLD_MS) {
