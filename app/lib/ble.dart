@@ -22,9 +22,30 @@ class DispenserLink {
 
   Stream<Map<String, dynamic>> get infoStream => _infoCtl.stream;
 
-  Future<void> connect() async {
+  /// Connects, retrying: Android often fails the first BLE connection (GATT error 133).
+  Future<void> connect({int attempts = 3}) async {
+    Object? last;
+    for (var i = 0; i < attempts; i++) {
+      try {
+        await _connectOnce();
+        return;
+      } catch (e) {
+        last = e;
+        try {
+          await device.disconnect();
+        } catch (_) {}
+        if (e.toString().contains('not a tablet dispenser')) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 800 + 700 * i));
+      }
+    }
+    throw Exception('Could not connect after $attempts tries ($last)');
+  }
+
+  Timer? _poll;
+
+  Future<void> _connectOnce() async {
     // Personal, non-commercial use under the flutter_blue_plus licence.
-    await device.connect(license: License.nonprofit, timeout: const Duration(seconds: 20));
+    await device.connect(license: License.nonprofit, timeout: const Duration(seconds: 15));
     final services = await device.discoverServices();
     final svc = services.firstWhere(
       (s) => s.uuid == kService,
@@ -34,9 +55,37 @@ class DispenserLink {
     _info = svc.characteristics.firstWhere((c) => c.uuid == kInfo);
     _sub = _info.onValueReceived.listen(_onInfo);
     device.cancelWhenDisconnected(_sub!);
-    await _info.setNotifyValue(true);
+    try {
+      await _info.setNotifyValue(true);
+    } catch (_) {
+      // no notifications: read the status every 2 s instead
+      _poll?.cancel();
+      _poll = Timer.periodic(const Duration(seconds: 2), (_) async {
+        try {
+          if (device.isConnected) _onInfo(await _info.read());
+        } catch (_) {}
+      });
+    }
     _onInfo(await _info.read());
   }
+
+  /// Is this scan result one of our dispensers? Matches the service or the "Dispenser-" name.
+  static bool isDispenser(ScanResult r) =>
+      r.advertisementData.serviceUuids.contains(kService) ||
+      r.device.platformName.startsWith('Dispenser-') ||
+      r.advertisementData.advName.startsWith('Dispenser-');
+
+  static String nameOf(ScanResult r) => r.advertisementData.advName.isNotEmpty
+      ? r.advertisementData.advName
+      : (r.device.platformName.isNotEmpty ? r.device.platformName : r.device.remoteId.str);
+
+  /// Scan without a filter (some phones drop filtered results) and no Location requirement.
+  static Future<void> scan({Duration timeout = const Duration(seconds: 20)}) => FlutterBluePlus.startScan(
+    timeout: timeout,
+    continuousUpdates: true,
+    androidCheckLocationServices: false,
+    androidScanMode: AndroidScanMode.lowLatency,
+  );
 
   void _onInfo(List<int> v) {
     try {
@@ -123,6 +172,7 @@ class DispenserLink {
   }
 
   Future<void> disconnect() async {
+    _poll?.cancel();
     await _sub?.cancel();
     await device.disconnect();
     await _infoCtl.close();

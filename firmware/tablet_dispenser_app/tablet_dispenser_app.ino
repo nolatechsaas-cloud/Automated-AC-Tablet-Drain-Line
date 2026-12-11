@@ -51,7 +51,7 @@
 #include <driver/gpio.h>
 #include <time.h>
 
-#define FW_VERSION "app-1.2.0"
+#define FW_VERSION "app-1.3.0"
 
 // ---------------- settings ----------------
 const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
@@ -67,7 +67,7 @@ const uint16_t STEP_MS = 8;
 const float    LOW_BATT_V = 5.0;
 const float    DIVIDER = (1000.0 + 330.0) / 330.0;
 const uint32_t WIFI_TIMEOUT_MS = 15000;
-const uint32_t PAIR_MS = 5UL * 60UL * 1000UL;
+const uint32_t PAIR_MS = 10UL * 60UL * 1000UL;   // Bluetooth window after a short press; stays open while the phone is connected
 const uint32_t PAIR_SYNC_MS = 30000;
 const uint32_t HOLD_MS = 3000;
 
@@ -417,12 +417,23 @@ void bleStart() {
   BLECharacteristic *cfg = svc->createCharacteristic(BLE_CONFIG, BLECharacteristic::PROPERTY_WRITE);
   cfg->setCallbacks(new CfgCb());
   infoChar = svc->createCharacteristic(BLE_INFO, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
-  infoChar->addDescriptor(new BLE2902());
+#if !defined(CONFIG_BT_NIMBLE_ENABLED) && !defined(CONFIG_NIMBLE_ENABLED)
+  infoChar->addDescriptor(new BLE2902());   // Bluedroid only: NimBLE adds this itself (a second one broke notify)
+#endif
   infoChar->setValue(infoJson().c_str());
   svc->start();
+  // Advert = flags + our 128-bit service (21 of 31 bytes); the name goes in the scan response.
+  // (Name + 128-bit UUID together don't fit in one 31-byte advert, so phones often missed it.)
   BLEAdvertising *adv = BLEDevice::getAdvertising();
-  adv->addServiceUUID(BLE_SERVICE);
+  BLEAdvertisementData ad, sr;
+  ad.setFlags(0x06);                        // general discoverable, BLE only
+  ad.setCompleteServices(BLEUUID(BLE_SERVICE));
+  sr.setName(name);
+  adv->setAdvertisementData(ad);
+  adv->setScanResponseData(sr);
   adv->setScanResponse(true);
+  adv->setMinInterval(0x40);                // ~40 ms adverts: found quickly
+  adv->setMaxInterval(0x60);
   BLEDevice::startAdvertising();
 }
 void bleStop() { BLEDevice::deinit(false); infoChar = nullptr; }
@@ -487,13 +498,17 @@ bool handleBle(const String &m, bool &wifiKeep) {
 
 // returns true if the user asked to power off (held the button 3 s)
 bool pairingMode() {
+  Serial.println("[ble] starting Bluetooth window");
+  digitalWrite(PIN_LED, HIGH); delay(400); digitalWrite(PIN_LED, LOW);   // 1 long flash = Bluetooth starting
   bleStart();
+  Serial.printf("[ble] advertising as Dispenser-%s\n", devId.substring(devId.length() - 4).c_str());
   uint32_t t0 = millis(), lastSync = 0, ledT = 0;
   bool wifiKeep = false, powerOff = false;
   if (cloudReady()) { wifiKeep = cloudSync(true); lastSync = millis(); }
   while (millis() - t0 < PAIR_MS) {
     // LED: short flash once a second
-    uint32_t ph = (millis() - ledT) % 1000; digitalWrite(PIN_LED, ph < 80 ? HIGH : LOW);
+    if (bleConnected) { digitalWrite(PIN_LED, HIGH); t0 = millis(); }   // solid light + window stays open while connected
+    else { uint32_t ph = (millis() - ledT) % 1000; digitalWrite(PIN_LED, ph < 80 ? HIGH : LOW); }
     BleMsg m;
     if (xQueueReceive(bleQ, &m, 0) == pdTRUE) { t0 = millis(); if (!handleBle(String(m.s), wifiKeep)) break; }
     if (digitalRead(PIN_BUTTON) == LOW) {
@@ -566,6 +581,7 @@ void powerOff() {
 }
 
 void setup() {
+  Serial.begin(115200);                      // USB log (only when USB is plugged in): helps when something doesn't work
   for (auto g : HELD) gpio_hold_dis(g);
   pinMode(PIN_AIN1, OUTPUT); pinMode(PIN_AIN2, OUTPUT); pinMode(PIN_BIN1, OUTPUT); pinMode(PIN_BIN2, OUTPUT);
   motorOff();
@@ -592,12 +608,13 @@ void setup() {
 
   if (why == ESP_SLEEP_WAKEUP_GPIO) {
     uint32_t p = pressLength();
+    Serial.printf("[wake] button, held %lu ms, powered=%d, mode=%s\n", (unsigned long)p, powered, bleOnly ? "ble" : "cloud");
     if (!powered) {
       if (p >= HOLD_MS) powerOn();
-      else { blink(1, 15, 0); goSleep(0); }  // still off
+      else { blink(3, 40, 120); goSleep(0); }  // it's OFF: 3 quick flashes = "hold 3 s to turn me on"
     } else {
       if (p >= HOLD_MS) powerOff();          // never returns
-      if (p > 40) pairing = true;
+      pairing = true;                        // any shorter press (even a quick tap released before we booted) = Bluetooth on
     }
   } else if (why == ESP_SLEEP_WAKEUP_TIMER) {
     if (!powered) goSleep(0);

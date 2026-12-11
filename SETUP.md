@@ -112,7 +112,7 @@ Batteries **out** first (board limit: never USB and AAs together). Lower the bot
 
 Changing Wi-Fi or switching modes later: short-press the button and do **Add dispenser** again. Same dispenser, same doses.
 
-**Using a Bluetooth-only dispenser:** short-press its button (light blinks once a second), open it in the app.
+**Using a Bluetooth-only dispenser:** short-press its button (one long flash, then a blink every second; solid light = connected), open it in the app. The app retries the connection by itself and connects automatically when only one dispenser is nearby.
 It connects, sets the clock and shows live status. **Drop now** restarts the dose count from that drop;
 **Test drop** drops one without changing the schedule. Leaving the screen ends the Bluetooth window (or it ends after 5 minutes).
 

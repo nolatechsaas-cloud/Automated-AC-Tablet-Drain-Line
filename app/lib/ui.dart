@@ -22,9 +22,13 @@ SpringDescription spring({double response = 0.3, double damping = 1.0}) {
 
 TextTheme _appleText(TextTheme base, Color ink) {
   // letter spacing in logical px, after Apple's size-specific tracking (SF Pro), approximated
-  TextStyle? t(TextStyle? s, double size, FontWeight w, double tracking, double height) =>
-      s?.copyWith(fontSize: size, fontWeight: w, letterSpacing: tracking * 0.5, // Roboto needs about half SF's tracking
-          height: height, color: ink);
+  TextStyle? t(TextStyle? s, double size, FontWeight w, double tracking, double height) => s?.copyWith(
+    fontSize: size,
+    fontWeight: w,
+    letterSpacing: tracking * 0.5, // Roboto needs about half SF's tracking
+    height: height,
+    color: ink,
+  );
   return base.copyWith(
     displayLarge: t(base.displayLarge, 56, FontWeight.w700, -1.2, 1.05),
     displayMedium: t(base.displayMedium, 44, FontWeight.w700, -0.9, 1.08),

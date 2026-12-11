@@ -53,7 +53,7 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
   bool _matches(ScanResult r) {
     if (widget.device.remoteId.isNotEmpty && r.device.remoteId.str == widget.device.remoteId) return true;
     final id = widget.device.id;
-    return id.length >= 4 && r.device.platformName.endsWith(id.substring(id.length - 4));
+    return id.length >= 4 && DispenserLink.nameOf(r).endsWith(id.substring(id.length - 4));
   }
 
   Future<void> _connect() async {
@@ -62,7 +62,18 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
       _error = null;
     });
     try {
-      await [Permission.bluetoothScan, Permission.bluetoothConnect, Permission.locationWhenInUse].request();
+      final perms = await [
+        Permission.bluetoothScan,
+        Permission.bluetoothConnect,
+        Permission.locationWhenInUse,
+      ].request();
+      if (perms[Permission.bluetoothScan]?.isPermanentlyDenied == true ||
+          perms[Permission.bluetoothConnect]?.isPermanentlyDenied == true) {
+        await openAppSettings();
+        throw Exception(
+          'Allow "Nearby devices" for this app (Settings > Apps > Dispenser > Permissions), then try again.',
+        );
+      }
       if (await FlutterBluePlus.adapterState.first != BluetoothAdapterState.on) {
         try {
           await FlutterBluePlus.turnOn();
@@ -77,7 +88,7 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
           if (_matches(r) && !found.isCompleted) found.complete(r);
         }
       });
-      await FlutterBluePlus.startScan(withServices: [kService], timeout: const Duration(seconds: 20));
+      await DispenserLink.scan();
       unawaited(
         FlutterBluePlus.isScanning.where((s) => !s).first.then((_) {
           if (!found.isCompleted) found.complete(null);

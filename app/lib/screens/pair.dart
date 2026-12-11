@@ -56,7 +56,18 @@ class _PairScreenState extends State<PairScreen> {
       _scanning = true;
     });
     try {
-      await [Permission.bluetoothScan, Permission.bluetoothConnect, Permission.locationWhenInUse].request();
+      final perms = await [
+        Permission.bluetoothScan,
+        Permission.bluetoothConnect,
+        Permission.locationWhenInUse,
+      ].request();
+      if (perms[Permission.bluetoothScan]?.isPermanentlyDenied == true ||
+          perms[Permission.bluetoothConnect]?.isPermanentlyDenied == true) {
+        await openAppSettings();
+        throw Exception(
+          'Allow "Nearby devices" for this app (Settings > Apps > Dispenser > Permissions), then try again.',
+        );
+      }
       if (await FlutterBluePlus.adapterState.first != BluetoothAdapterState.on) {
         try {
           await FlutterBluePlus.turnOn();
@@ -65,10 +76,18 @@ class _PairScreenState extends State<PairScreen> {
         }
       }
       _scanSub?.cancel();
+      Timer? auto;
       _scanSub = FlutterBluePlus.scanResults.listen((r) {
-        if (mounted) setState(() => _found = r);
+        if (!mounted) return;
+        setState(() => _found = r.where(DispenserLink.isDispenser).toList());
+        // only one dispenser around: connect by itself after a moment
+        if (_found.length == 1 && auto == null && _step == _Step.scan) {
+          auto = Timer(const Duration(seconds: 2), () {
+            if (mounted && _found.length == 1 && _step == _Step.scan) _connect(_found.first);
+          });
+        }
       });
-      await FlutterBluePlus.startScan(withServices: [kService], timeout: const Duration(seconds: 15));
+      await DispenserLink.scan();
       await FlutterBluePlus.isScanning.where((s) => !s).first;
     } catch (e) {
       _error = e.toString().replaceFirst('Exception: ', '');
@@ -186,8 +205,9 @@ class _PairScreenState extends State<PairScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              'Short-press the front button on the dispenser. Its light blinks once a second for 5 minutes '
-              'while it waits for the phone. Bluetooth only turns on after this press.',
+              'Short-press the front button on the dispenser: one long flash, then it blinks once a second for 10 minutes '
+              'while it waits for the phone (solid light = connected). Bluetooth only turns on after this press. '
+              '3 quick flashes means it is turned off: hold the button 3 s to turn it on first.',
               style: t.bodyMedium,
             ),
             const SizedBox(height: 16),
@@ -196,7 +216,7 @@ class _PairScreenState extends State<PairScreen> {
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.bluetooth),
-                  title: Text(r.device.platformName.isEmpty ? r.device.remoteId.str : r.device.platformName),
+                  title: Text(DispenserLink.nameOf(r)),
                   subtitle: Text('Signal ${r.rssi} dBm'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _connect(r),
