@@ -58,7 +58,9 @@
 #define FW_VERSION "app-1.6.0"
 
 // ---------------- settings ----------------
-const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
+#ifndef DOSE_TEST_MINUTES
+#define DOSE_TEST_MINUTES 0                  // >0 overrides the interval (bench testing only; CI builds a 10-minute test .bin)
+#endif
 // Carousel size. bryan's printed carousel is the 7-slot tangential one (8 positions: 7 slots + the solid home spot).
 // For the 9-slot carousel build with -DCAROUSEL_SLOTS=9 (GitHub builds both .bin files).
 #ifndef CAROUSEL_SLOTS
