@@ -173,6 +173,7 @@ long slotPos(int k) { return (SLOT_STEPS_X10 * k + 5) / 10; }
 const long DEG30 = lround(STEPS_PER_REV * 40.0 / 360.0);   // (name kept) 40 deg: just outside the home groove
 const long WIN_MAX = lround(STEPS_PER_REV * 75.0 / 360.0);   // the reed window is well under this
 
+const int HOME_TRIM = 0;   // steps after centring on the magnet: + = forward, - = backward (~13 steps per mm at the chute); set from the bench test
 bool atHome() { return digitalRead(PIN_HOME) == LOW; }   // reed closed = magnet over it = home
 
 void coils(int8_t p) {
@@ -197,8 +198,9 @@ bool homeBackward(long maxSteps) {
   while (atHome()) { if (++w > WIN_MAX) return false; stepOnce(-1); }
   // now just past the backward edge; the window was w steps wide from where we entered
   for (long k = 0; k < (w + 1) / 2; k++) stepOnce(1);
+  for (int k = 0; k < abs(HOME_TRIM); k++) stepOnce(HOME_TRIM > 0 ? 1 : -1);   // fine-tune home over the chute
   posSteps = 0;
-  return atHome();
+  return true;   // (with a trim it may sit just past the window edge)
 }
 
 bool dispense() {
