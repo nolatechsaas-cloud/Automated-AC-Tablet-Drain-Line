@@ -84,9 +84,9 @@ Keep these two values for step 3.
 Batteries **out** first (board limit: never USB and AAs together). Lower the bottom cover tray, plug USB-C into the board.
 
 **Easiest, no Arduino install** (Chrome or Edge on a PC):
-1. Download `dispenser_firmware_full.bin` from the same **Latest build** release.
+1. Download `dispenser_firmware_7slot_full.bin` (7-slot carousel; `..._9slot_...` for the 9-slot one) from the same **Latest build** release.
 2. Open **https://espressif.github.io/esptool-js/**, Baudrate 460800, **Connect**, pick the USB serial port.
-3. Flash Address `0x0`, choose the .bin file, **Program**. When it's done, unplug USB.
+3. Flash Address `0x0`, choose that .bin file, **Program**. When it's done, unplug USB.
 4. If Connect can't find the board: unplug, hold the board's **BOOT** button, plug USB in, release, try again.
 
 **Arduino IDE instead**: install "esp32 by Espressif" (Boards Manager) and the libraries **RTClib** and

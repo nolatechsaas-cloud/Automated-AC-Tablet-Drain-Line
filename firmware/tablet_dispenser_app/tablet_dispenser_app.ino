@@ -53,8 +53,13 @@
 
 // ---------------- settings ----------------
 const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
-const uint8_t  SLOTS = 9;                   // tablets the carousel holds (10 positions: 9 slots + the solid home spot)
-const uint8_t  CAR_POS = 10;                // carousel positions (one turn = CAR_POS steps of one slot)
+// Carousel size. bryan's printed carousel is the 7-slot tangential one (8 positions: 7 slots + the solid home spot).
+// For the 9-slot carousel build with -DCAROUSEL_SLOTS=9 (GitHub builds both .bin files).
+#ifndef CAROUSEL_SLOTS
+#define CAROUSEL_SLOTS 7
+#endif
+const uint8_t  SLOTS = CAROUSEL_SLOTS;      // tablets the carousel holds
+const uint8_t  CAR_POS = CAROUSEL_SLOTS + 1; // carousel positions (one turn = CAR_POS steps of one slot)
 const float    STEPS_PER_REV = 2048.0;
 const uint16_t STEP_MS = 8;
 const float    LOW_BATT_V = 5.0;

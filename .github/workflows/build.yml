@@ -59,13 +59,17 @@ jobs:
           arduino-cli core update-index
           arduino-cli core install esp32:esp32
           arduino-cli lib install RTClib ArduinoJson
-      - name: Compile
+      - name: Compile (7-slot carousel, the default, and 9-slot)
         run: |
-          arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app" \
-            --export-binaries --warnings default firmware/tablet_dispenser_app
-          ls -R firmware/tablet_dispenser_app/build
-          cp firmware/tablet_dispenser_app/build/*/tablet_dispenser_app.ino.merged.bin dispenser_firmware_full.bin
-          cp firmware/tablet_dispenser_app/build/*/tablet_dispenser_app.ino.bin dispenser_firmware_app_only.bin
+          FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app"
+          for N in 7 9; do
+            arduino-cli compile --fqbn "$FQBN" --warnings default \
+              --build-property "compiler.cpp.extra_flags=-DCAROUSEL_SLOTS=$N" \
+              --build-path "build_$N" --export-binaries --output-dir "out_$N" firmware/tablet_dispenser_app
+            ls out_$N
+            cp out_$N/tablet_dispenser_app.ino.merged.bin dispenser_firmware_${N}slot_full.bin
+            cp out_$N/tablet_dispenser_app.ino.bin dispenser_firmware_${N}slot_app_only.bin
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: firmware
@@ -87,5 +91,6 @@ jobs:
           make_latest: true
           body: |
             TabletDispenser.apk: open this on your Android phone to install or update the app.
-            dispenser_firmware_full.bin: flash at address 0x0 with the Espressif web flasher (see SETUP.md).
+            dispenser_firmware_7slot_full.bin: for the 7-slot carousel. Flash at address 0x0 with the Espressif web flasher (see SETUP.md).
+            dispenser_firmware_9slot_full.bin: same for the 9-slot carousel.
           files: out/*
