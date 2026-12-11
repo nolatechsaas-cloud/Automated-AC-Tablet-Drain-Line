@@ -57,7 +57,10 @@ jobs:
           arduino-cli config init
           arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core update-index
-          arduino-cli core install esp32:esp32
+          # esp32 core 4.x dropped the BLEDevice.h API this firmware uses: install the newest 3.x
+          V=$(arduino-cli core search esp32:esp32 --all --format json | grep -oE '"3\.[0-9]+\.[0-9]+"' | tr -d '"' | sort -V | tail -1)
+          echo "Using esp32 core $V"
+          arduino-cli core install "esp32:esp32@$V"
           arduino-cli lib install RTClib ArduinoJson
       - name: Compile (7-slot carousel, the default, and 9-slot)
         run: |
