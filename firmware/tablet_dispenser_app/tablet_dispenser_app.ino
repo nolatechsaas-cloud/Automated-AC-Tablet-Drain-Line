@@ -51,7 +51,7 @@
 #include <driver/gpio.h>
 #include <time.h>
 
-#define FW_VERSION "app-1.3.0"
+#define FW_VERSION "app-1.4.0"
 
 // ---------------- settings ----------------
 const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
@@ -387,8 +387,8 @@ class CfgCb : public BLECharacteristicCallbacks {
   }
 };
 class SrvCb : public BLEServerCallbacks {
-  void onConnect(BLEServer *) override { bleConnected = true; }
-  void onDisconnect(BLEServer *s) override { bleConnected = false; s->startAdvertising(); }
+  void onConnect(BLEServer *) override { bleConnected = true; Serial.println("[ble] phone connected"); }
+  void onDisconnect(BLEServer *s) override { bleConnected = false; Serial.println("[ble] phone disconnected"); s->startAdvertising(); }
 };
 
 String infoJson() {
@@ -510,7 +510,8 @@ bool pairingMode() {
     if (bleConnected) { digitalWrite(PIN_LED, HIGH); t0 = millis(); }   // solid light + window stays open while connected
     else { uint32_t ph = (millis() - ledT) % 1000; digitalWrite(PIN_LED, ph < 80 ? HIGH : LOW); }
     BleMsg m;
-    if (xQueueReceive(bleQ, &m, 0) == pdTRUE) { t0 = millis(); if (!handleBle(String(m.s), wifiKeep)) break; }
+    if (xQueueReceive(bleQ, &m, 0) == pdTRUE) { { String l(m.s); bool secret = l.startsWith("pass") || l.startsWith("tok") || l.startsWith("key");
+      Serial.printf("[ble] got: %s\n", secret ? (l.substring(0, l.indexOf('=') + 1) + "***").c_str() : l.substring(0, 40).c_str()); } t0 = millis(); if (!handleBle(String(m.s), wifiKeep)) break; }
     if (digitalRead(PIN_BUTTON) == LOW) {
       uint32_t p0 = millis();
       while (digitalRead(PIN_BUTTON) == LOW && millis() - p0 < HOLD_MS) delay(5);
@@ -530,6 +531,26 @@ bool pairingMode() {
   bleStop();
   wifiDown();
   return powerOff;
+}
+
+// ---------------- bench mode (USB from a computer) ----------------
+void logState(const char *tag) {
+  Serial.printf("[%s] fw=%s id=%s powered=%d mode=%s rtc=%d time=%lu next_due=%lu left=%d/%d fault=%d batt=%.2fV button=%s home=%s\n",
+                tag, FW_VERSION, devId.c_str(), powered, bleOnly ? "ble" : "cloud", rtcOk, (unsigned long)nowUnix(),
+                (unsigned long)nextDue, SLOTS - dosesGiven, SLOTS, fault, batteryVolts(),
+                digitalRead(PIN_BUTTON) == LOW ? "pressed" : "up", atHome() ? "yes" : "no");
+}
+
+void benchMode(esp_sleep_wakeup_cause_t why) {
+  delay(1500);                               // time for the PC console to attach
+  Serial.printf("\n[bench] USB power: staying awake with Bluetooth on (wake cause %d)\n", (int)why);
+  powered = 1; saveState();
+  for (;;) {
+    logState("bench");
+    pairingMode();                           // returns after 10 min, a short press, a 3 s hold or "exit" from the app
+    Serial.println("[bench] Bluetooth window ended, restarting it");
+    delay(500);
+  }
 }
 
 // ---------------- sleep ----------------
@@ -605,6 +626,12 @@ void setup() {
 
   esp_sleep_wakeup_cause_t why = esp_sleep_get_wakeup_cause();
   bool pairing = false;
+
+  // Bench mode: on USB from a computer (batteries out), stay awake with Bluetooth on and print a log,
+  // so setup and testing are easy and we can see what it does. Never happens on batteries.
+  uint32_t u0 = millis();
+  while (!HWCDC::isPlugged() && millis() - u0 < 600) delay(10);
+  if (HWCDC::isPlugged()) benchMode(why);
 
   if (why == ESP_SLEEP_WAKEUP_GPIO) {
     uint32_t p = pressLength();
