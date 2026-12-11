@@ -13,7 +13,7 @@ plugins {
 
 android {
     namespace = "com.tabletdispenser.app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37  // flutter_local_notifications and permission_handler need 37+
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
