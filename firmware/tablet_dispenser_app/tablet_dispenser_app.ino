@@ -5,19 +5,21 @@
   Libraries: RTClib (Adafruit), ArduinoJson (Benoit Blanchon, v7).
   Nothing to fill in: Wi-Fi and the app account are sent from the phone app over Bluetooth.
 
-  Front button (only power and pairing):
-    - hold 3 s            = power on / power off. Off = deep sleep, no doses, only the button wakes it.
-    - short press         = pairing mode for 5 minutes (Bluetooth on, LED blinks once a second). This is the ONLY
-                            way Bluetooth turns on: a new dispenser also waits for this press.
-                            While pairing it also syncs with the app every 30 s, so app commands act at once.
-                            Short press again ends pairing early.
+  Front button (only power and Bluetooth), bryan 2026-12-11:
+    - short press         = turn ON (2 blinks). Already on: 2 quick blinks, nothing else. A new unit ships OFF.
+    - hold 3 s, let go    = turn OFF (light comes on at 3 s). Off = deep sleep, no doses, only the button wakes it.
+    - hold 10 s           = Bluetooth on for 10 minutes (light flickers at 10 s; then a blink every second,
+                            solid while the phone is connected). The ONLY way Bluetooth turns on (except bench mode
+                            on USB). While on Bluetooth it also syncs with the app every 30 s in Wi-Fi mode.
+                            Short press ends it early.
+    - batteries in        = back to how it was (on or off).
   Everything else (drop now, refilled, dose interval, name) is done in the app.
 
   Dosing (as before): one tablet every DOSE interval (default 30 days) counted from the last drop.
   The due time is kept in flash and the DS3231 keeps time, so a battery change doesn't reset it.
 
   Two modes, picked in the app when you add the dispenser:
-  - Bluetooth only: no Wi-Fi, no account. Short-press the button, then the app connects directly to read the
+  - Bluetooth only: no Wi-Fi, no account. Hold the button 10 s, then the app connects directly to read the
     status and to drop, test-drop, refill or change the interval. The phone sets the clock each time it connects.
     The dispenser only wakes for doses. Bluetooth only ever turns on after a button press (setup or changes).
     If the batteries come out the clock stops (no coin cell): it carries on from the last time it saved, so the
@@ -51,7 +53,7 @@
 #include <driver/gpio.h>
 #include <time.h>
 
-#define FW_VERSION "app-1.4.0"
+#define FW_VERSION "app-1.5.0"
 
 // ---------------- settings ----------------
 const uint16_t DOSE_TEST_MINUTES = 0;       // >0 overrides the interval (bench testing only)
@@ -69,7 +71,9 @@ const float    DIVIDER = (1000.0 + 330.0) / 330.0;
 const uint32_t WIFI_TIMEOUT_MS = 15000;
 const uint32_t PAIR_MS = 10UL * 60UL * 1000UL;   // Bluetooth window after a short press; stays open while the phone is connected
 const uint32_t PAIR_SYNC_MS = 30000;
-const uint32_t HOLD_MS = 3000;
+const uint32_t HOLD_MS = 3000;              // hold this long and let go = power off
+const uint32_t BT_HOLD_MS = 10000;          // hold this long = Bluetooth on (setup / changes)
+const bool     OFF_BY_HOLD = true;          // false = no off button (batteries out is the only "off")
 
 // ---------------- pins (pcb_wifi/board.py) ----------------
 const uint8_t PIN_SDA = 0, PIN_SCL = 8;
@@ -108,7 +112,7 @@ void loadState() {
   fault = prefs.getUChar("fault", 0);
   nextDue = prefs.getULong("due", 0);
   lastDrop = prefs.getULong("last", 0);
-  powered = prefs.getUChar("pwr", 1);
+  powered = prefs.getUChar("pwr", 0);         // a brand-new unit starts OFF: a short press turns it on
   intervalDays = prefs.getUShort("ivl", 30);
   checkinHours = prefs.getUChar("chk", 6);
   cfgSsid = prefs.getString("ssid", ""); cfgPass = prefs.getString("pass", "");
@@ -516,7 +520,7 @@ bool pairingMode() {
       uint32_t p0 = millis();
       while (digitalRead(PIN_BUTTON) == LOW && millis() - p0 < HOLD_MS) delay(5);
       uint32_t held = millis() - p0;
-      if (held >= HOLD_MS) { powerOff = true; break; }
+      if (held >= HOLD_MS && OFF_BY_HOLD) { powerOff = true; break; }
       if (held > 40) break;                  // short press: end pairing
     }
     if (wifiKeep && millis() - lastSync > PAIR_SYNC_MS) {
@@ -581,11 +585,16 @@ void sleepUntilNext() {
 
 // button pressed at wake: returns ms held (stops at HOLD_MS and lights the LED as feedback)
 uint32_t pressLength() {
+  // light stays dark up to 3 s; solid from 3 s ("let go now = off"); fast flicker from 10 s ("let go = Bluetooth")
   uint32_t t0 = millis();
   while (digitalRead(PIN_BUTTON) == LOW) {
-    if (millis() - t0 >= HOLD_MS) { digitalWrite(PIN_LED, HIGH); return HOLD_MS; }
+    uint32_t h = millis() - t0;
+    if (h >= BT_HOLD_MS) digitalWrite(PIN_LED, (h / 80) % 2);
+    else if (h >= HOLD_MS && OFF_BY_HOLD) digitalWrite(PIN_LED, HIGH);
+    if (h > 20000) break;                    // stuck button: stop waiting
     delay(5);
   }
+  digitalWrite(PIN_LED, LOW);
   return millis() - t0;
 }
 
@@ -636,17 +645,21 @@ void setup() {
   if (why == ESP_SLEEP_WAKEUP_GPIO) {
     uint32_t p = pressLength();
     Serial.printf("[wake] button, held %lu ms, powered=%d, mode=%s\n", (unsigned long)p, powered, bleOnly ? "ble" : "cloud");
-    if (!powered) {
-      if (p >= HOLD_MS) powerOn();
-      else { blink(3, 40, 120); goSleep(0); }  // it's OFF: 3 quick flashes = "hold 3 s to turn me on"
+    // Button (bryan, 2026-12-11): short press = ON, hold 10 s = Bluetooth (setup/changes), hold 3 s + let go = OFF.
+    if (p >= BT_HOLD_MS) {
+      if (!powered) powerOn();
+      pairing = true;
+    } else if (!powered) {
+      powerOn();                             // any shorter press turns it on (2 blinks)
+    } else if (p >= HOLD_MS && OFF_BY_HOLD) {
+      powerOff();                            // never returns
     } else {
-      if (p >= HOLD_MS) powerOff();          // never returns
-      pairing = true;                        // any shorter press (even a quick tap released before we booted) = Bluetooth on
+      blink(2, 60, 150);                     // already on: 2 quick blinks = "I'm on"
     }
   } else if (why == ESP_SLEEP_WAKEUP_TIMER) {
     if (!powered) goSleep(0);
-  } else {                                   // batteries in, USB, reset: always comes up ON
-    powered = 1; saveState();
+  } else {                                   // batteries in, USB, reset: back to how it was (a new unit stays OFF)
+    if (!powered) { blink(1, 300, 0); goSleep(0); }   // off: 1 long flash, wait for a short press
     blink(2, 100, 100);
     if (rtcOk) { rtc.disable32K(); rtc.writeSqwPinMode(DS3231_OFF); }
     scheduleNext(false);

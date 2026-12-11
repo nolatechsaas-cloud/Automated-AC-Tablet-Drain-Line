@@ -2,7 +2,7 @@
 
 Your own Android app for the v2 Wi-Fi dispenser. It replaces Blynk.
 
-**Bluetooth is the normal mode.** Bluetooth only turns on when you short-press the dispenser's button,
+**Bluetooth is the normal mode.** Bluetooth only turns on when you hold the dispenser's button 10 s,
 to set it up or change something. The rest of the time the radio is off and it just doses.
 Wi-Fi + alerts is optional, for watching it away from home.
 
@@ -11,7 +11,7 @@ Wi-Fi + alerts is optional, for watching it away from home.
 | | Bluetooth only | Wi-Fi + alerts |
 |---|---|---|
 | Account / cloud needed | No | Your own free Firebase project |
-| See status, Drop now, Test drop, Refilled, dose interval | When you're near it: short-press its button, open it in the app | From anywhere |
+| See status, Drop now, Test drop, Refilled, dose interval | When you're near it: hold its button 10 s, open it in the app | From anywhere |
 | Alerts (low, empty, jam, battery) | No (the app shows what it read last time) | Yes |
 | Battery use | Lowest (only wakes for doses) | A bit more (checks in every 6 h) |
 | Clock | Set from your phone every time it connects | Internet time |
@@ -39,19 +39,23 @@ the next time you connect. You don't need to connect after a battery change.
 
 The dispenser sleeps to save the AAs and checks in every 6 hours (1 to 24, set in the app).
 So **Drop now / Refilled / settings run at the next check-in**. To make it happen right away,
-**short-press the front button**: it syncs at once and then every 30 s for 5 minutes.
+**hold the front button 10 s** (light flickers): it syncs at once and then every 30 s while Bluetooth is on.
 
-## The front button (only power and pairing)
+## The front button (only power and Bluetooth)
+
+Hold the button and watch the light: it stays dark until 3 s, goes **solid** at 3 s, and starts **flickering** at 10 s.
+What happens depends on when you let go.
 
 | Do this | What happens | Light |
 |---|---|---|
-| Hold 3 s while on | Turns **off** (deep sleep, no doses, only the button wakes it). The app shows "Off". | 1 long |
-| Hold 3 s while off | Turns **on**. A dose that came due while it was off drops 2 minutes later. | 2 blinks |
-| Short press while on | **Pairing mode** for 5 minutes, and syncs with the app now | blinks once a second |
-| Short press while pairing | Ends pairing early | stops |
-| Short press while off | Nothing (it's off) | 1 tiny flash |
+| Short press while off | Turns **on**. A dose that came due while it was off drops 2 minutes later. | 2 blinks |
+| Short press while on | Nothing changes (it shows it's on) | 2 quick blinks |
+| Hold 3 s (light solid), let go, while on | Turns **off** (deep sleep, no doses, only the button wakes it). The app shows "Off". | 1 long |
+| Hold 10 s (light flickers), let go | **Bluetooth on** for 10 minutes (turns it on too if it was off). Stays open while the phone is connected. | blinks once a second, solid = connected |
+| Short press while Bluetooth is on | Ends Bluetooth early | stops |
 
-Putting batteries in always turns it on. Bluetooth never turns on by itself, a new dispenser included: short-press to pair.
+A brand-new dispenser starts **off**: batteries in gives 1 long flash, then short-press to turn it on.
+After a battery swap it goes back to how it was (on or off). Bluetooth never turns on by itself: hold the button 10 s.
 Other lights: 3 fast = Wi-Fi + account OK, 6 fast = setup failed, 5 fast at start = clock chip not found.
 
 ---
@@ -101,7 +105,7 @@ Batteries **out** first (board limit: never USB and AAs together). Lower the bot
 
 ## 5. Add the dispenser in the app
 
-1. Batteries in (2 blinks), then short-press the front button: the light blinks once a second (Bluetooth on for 5 minutes).
+1. Batteries in (1 long flash: a new dispenser starts off). Hold the front button 10 s until the light flickers, then let go: it turns on and the light blinks once a second (Bluetooth on for 10 minutes).
 2. App: **Add dispenser**, allow Bluetooth. Tap the `Dispenser-xxxx` that shows up.
 3. Give it a name and pick **Bluetooth only** or **Wi-Fi + alerts**.
    Wi-Fi: type your **2.4 GHz** Wi-Fi name and password, **Connect dispenser**.
@@ -110,11 +114,11 @@ Batteries **out** first (board limit: never USB and AAs together). Lower the bot
 4. Optional: **Test drop** while still connected. Then **Done**.
 5. Load the carousel (7 tablets on the 7-slot carousel) and tap **Refilled** (choose how many tablets you loaded).
 
-Changing Wi-Fi or switching modes later: short-press the button and do **Add dispenser** again. Same dispenser, same doses.
+Changing Wi-Fi or switching modes later: hold the button 10 s and do **Add dispenser** again. Same dispenser, same doses.
 
 **Bench mode:** on USB from a computer (batteries out) it stays awake with Bluetooth on and prints a log at 115200 (esptool-js Console). Easiest way to set it up or test it.
 
-**Using a Bluetooth-only dispenser:** short-press its button (one long flash, then a blink every second; solid light = connected), open it in the app. The app retries the connection by itself and connects automatically when only one dispenser is nearby.
+**Using a Bluetooth-only dispenser:** hold its button 10 s until the light flickers, let go (a blink every second; solid light = connected), open it in the app. The app retries the connection by itself and connects automatically when only one dispenser is nearby.
 It connects, sets the clock and shows live status. **Drop now** restarts the dose count from that drop;
 **Test drop** drops one without changing the schedule. Leaving the screen ends the Bluetooth window (or it ends after 5 minutes).
 

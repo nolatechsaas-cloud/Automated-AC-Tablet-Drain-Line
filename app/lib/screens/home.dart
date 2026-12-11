@@ -130,8 +130,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     const Icon(Icons.bluetooth_searching, size: 48),
                     const SizedBox(height: 12),
                     const Text(
-                      'No dispensers yet.\nShort-press the front button on the dispenser '
-                      '(the light blinks once a second), then tap Add dispenser.',
+                      'No dispensers yet.\nHold the front button on the dispenser 10 s until the light flickers '
+                      '(then it blinks once a second), then tap Add dispenser.',
                       textAlign: TextAlign.center,
                     ),
                   ],

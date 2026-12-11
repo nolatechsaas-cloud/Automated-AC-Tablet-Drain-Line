@@ -149,7 +149,7 @@ class _PairScreenState extends State<PairScreen> {
     } catch (e) {
       setState(() {
         _step = _Step.form;
-        _error = 'Lost the Bluetooth link: $e. Short-press the dispenser button again and retry.';
+        _error = 'Lost the Bluetooth link: $e. Hold the dispenser button 10 s again and retry.';
       });
     }
   }
@@ -173,7 +173,7 @@ class _PairScreenState extends State<PairScreen> {
     } catch (e) {
       setState(() {
         _step = _Step.form;
-        _error = 'Lost the Bluetooth link: $e. Short-press the dispenser button again and retry.';
+        _error = 'Lost the Bluetooth link: $e. Hold the dispenser button 10 s again and retry.';
       });
     }
   }
@@ -189,7 +189,7 @@ class _PairScreenState extends State<PairScreen> {
       case 'no_time':
         return "The dispenser didn't take the phone's clock. Try again.";
       case 'timeout':
-        return 'No answer from the dispenser. Is it still blinking? Short-press its button and retry.';
+        return 'No answer from the dispenser. Is it still blinking? Hold its button 10 s and retry.';
       default:
         return 'Setup failed ($r).';
     }
@@ -205,9 +205,9 @@ class _PairScreenState extends State<PairScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              'Short-press the front button on the dispenser: one long flash, then it blinks once a second for 10 minutes '
-              'while it waits for the phone (solid light = connected). Bluetooth only turns on after this press. '
-              '3 quick flashes means it is turned off: hold the button 3 s to turn it on first.',
+              'Hold the front button on the dispenser for 10 seconds. The light goes solid at 3 s (keep holding) and starts '
+              'flickering at 10 s: let go. It then blinks once a second for 10 minutes while it waits for the phone '
+              '(solid light = connected). Bluetooth only turns on after this long press.',
               style: t.bodyMedium,
             ),
             const SizedBox(height: 16),
@@ -282,7 +282,7 @@ class _PairScreenState extends State<PairScreen> {
             const SizedBox(height: 8),
             Text(
               _bleOnly
-                  ? 'No Wi-Fi or account. To see it or control it, stand near it, short-press its button and open it in the app. '
+                  ? 'No Wi-Fi or account. To see it or control it, stand near it, hold its button 10 s and open it in the app. '
                         'No alerts when you are away.'
                   : 'Reports over Wi-Fi every few hours. You can control it and get alerts from anywhere.',
               style: t.bodySmall,
@@ -340,7 +340,7 @@ class _PairScreenState extends State<PairScreen> {
             const SizedBox(height: 8),
             Text(
               _bleOnly
-                  ? 'Bluetooth only. Next time, short-press its button and open it in the app. You can test the motor now.'
+                  ? 'Bluetooth only. Next time, hold its button 10 s and open it in the app. You can test the motor now.'
                   : 'It now checks in every few hours. You can test the motor now while it is still connected.',
               textAlign: TextAlign.center,
               style: t.bodyMedium,

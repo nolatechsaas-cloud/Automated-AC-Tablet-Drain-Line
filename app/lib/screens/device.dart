@@ -235,13 +235,13 @@ class _DeviceScreenState extends State<DeviceScreen> {
                   if (!d.on)
                     const _Hint(
                       icon: Icons.power_settings_new,
-                      text: 'Turned off. Hold the front button 3 s to turn it back on. No doses drop while off.',
+                      text: 'Turned off. Short-press the front button to turn it back on. No doses drop while off.',
                     ),
                   if (d.overdue)
                     const _Hint(
                       icon: Icons.wifi_off,
                       text:
-                          "It hasn't checked in for a while. Check the batteries and Wi-Fi, or short-press its button.",
+                          "It hasn't checked in for a while. Check the batteries and Wi-Fi, or hold its button 10 s to open Bluetooth.",
                     ),
                   const SizedBox(height: 16),
                   Card(
@@ -318,7 +318,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
                             Text(
                               'It runs at the next check-in'
                               '${d.nextCheckin == null ? '' : ' (about ${dateTime(d.nextCheckin)})'}. '
-                              'To do it now, short-press the front button: it syncs right away.',
+                              'To do it now, hold the front button 10 s (light flickers): it syncs right away.',
                               style: t.bodySmall,
                             ),
                           ],
