@@ -35,6 +35,13 @@ class Device {
   int get intervalDays => (state['interval_days'] as num?)?.toInt() ?? 30;
   /// >0 = test mode on the dispenser: one drop every this many minutes.
   int get testMinutes => (state['test_minutes'] as num?)?.toInt() ?? 0;
+  /// Months with no drops: bit 0 = January ... bit 11 = December.
+  int get skipMonths => (state['skip_months'] as num?)?.toInt() ?? 0;
+  static const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  String get skipText {
+    final m = [for (var i = 0; i < 12; i++) if (skipMonths & (1 << i) != 0) monthNames[i]];
+    return m.isEmpty ? 'None' : m.join(', ');
+  }
   String get intervalText => testMinutes > 0 ? 'every $testMinutes min (test)' : 'every $intervalDays days';
   int get checkinHours => (state['checkin_hours'] as num?)?.toInt() ?? 6;
   String get fw => (state['fw'] ?? '').toString();

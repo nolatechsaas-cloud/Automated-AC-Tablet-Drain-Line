@@ -162,6 +162,8 @@ class DispenserLink {
   Future<void> setInterval(int days) => _send('interval=$days');
   /// Test mode: one drop every [minutes] (2-1440); 0 turns it off. Needs firmware 1.7.0+.
   Future<void> setTestMinutes(int minutes) => _send('testmin=$minutes');
+  /// Months with no drops: bit 0 = January. Needs firmware 1.8.0+.
+  Future<void> setSkipMonths(int mask) => _send('skipmonths=$mask');
   Future<void> rename(String name) => _sendField('name', name);
   Future<void> requestStatus() => _send('status');
 

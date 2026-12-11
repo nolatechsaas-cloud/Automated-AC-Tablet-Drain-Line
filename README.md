@@ -54,6 +54,8 @@ What happens depends on when you let go.
 | Hold 10 s (light flickers), let go | **Factory reset**: wipes Wi-Fi, account, name, mode, tablet count and dose schedule. Stays on; set it up again in the app (delete the old entry there first). | 10 fast blinks, then 2 |
 | Short press while Bluetooth is on | Ends Bluetooth early | stops |
 
+**No drops in some months** (e.g. winter, AC off): Settings > "Don't drop in these months". A drop that falls in one moves to the 1st of the next allowed month.
+
 **Test mode** (testing only): in the app, open the dispenser > Settings > Test mode, and set "drop every N minutes". Turn it off when you're done.
 
 There is no off button (like most battery gadgets): take the batteries out to stop it completely.

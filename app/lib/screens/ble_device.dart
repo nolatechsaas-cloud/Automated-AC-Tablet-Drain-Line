@@ -211,6 +211,7 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
     final name = TextEditingController(text: _d.name);
     var interval = _d.intervalDays.toDouble();
     var testOn = _d.testMinutes > 0;
+    var skip = _d.skipMonths;
     final testMin = TextEditingController(text: '${_d.testMinutes > 0 ? _d.testMinutes : 10}');
     final r = await showDialog<bool>(
       context: context,
@@ -229,6 +230,23 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
               Text('One tablet every ${interval.round()} days'),
               Slider(value: interval, min: 1, max: 90, divisions: 89, onChanged: (v) => set(() => interval = v)),
               Text('Counted from the last drop.', style: Theme.of(c).textTheme.bodySmall),
+              const SizedBox(height: 12),
+              const Text("Don't drop in these months"),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < 12; i++)
+                    FilterChip(
+                      label: Text(Device.monthNames[i]),
+                      selected: skip & (1 << i) != 0,
+                      onSelected: (v) => set(() => skip = v ? skip | (1 << i) : skip & ~(1 << i)),
+                    ),
+                ],
+              ),
+              Text('A drop that falls in one of these moves to the 1st of the next month.',
+                  style: Theme.of(c).textTheme.bodySmall),
               const SizedBox(height: 12),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -259,6 +277,8 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
       if (interval.round() != _d.intervalDays) await l.setInterval(interval.round());
       final tm = testOn ? (int.tryParse(testMin.text.trim()) ?? 10).clamp(2, 1440) : 0;
       if (tm != _d.testMinutes) await l.setTestMinutes(tm);
+      if (skip == 0xFFF) skip = 0; // all 12 makes no sense: treat as none
+      if (skip != _d.skipMonths) await l.setSkipMonths(skip);
     }, 'Saved');
   }
 
@@ -392,6 +412,12 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
                   title: const Text('Dose interval'),
                   trailing: Text(d.intervalText),
                 ),
+                if (d.skipMonths != 0)
+                  ListTile(
+                    leading: const Icon(Icons.event_busy),
+                    title: const Text('No drops in'),
+                    trailing: Text(d.skipText),
+                  ),
                 ListTile(
                   leading: const Icon(Icons.battery_std),
                   title: const Text('Battery'),

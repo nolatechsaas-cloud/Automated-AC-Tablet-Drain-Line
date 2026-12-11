@@ -58,7 +58,7 @@
 #include <esp_bt.h>
 #include "soc/rtc_cntl_reg.h"
 
-#define FW_VERSION "app-1.7.0"
+#define FW_VERSION "app-1.8.0"
 
 // ---------------- settings ----------------
 #ifndef DOSE_TEST_MINUTES
@@ -116,6 +116,8 @@ long posSteps = 0;
 
 // Test mode (set from the app, Settings > Test mode): one drop every N minutes instead of every N days. 0 = off.
 uint16_t testMinutes = 0;
+// Months with no drops (set from the app): bit 0 = January ... bit 11 = December. 0 = drop every month.
+uint16_t skipMonths = 0;
 void loadState() {
   prefs.begin("disp", false);
   dosesGiven = prefs.getUChar("doses", 0);
@@ -126,6 +128,7 @@ void loadState() {
   intervalDays = prefs.getUShort("ivl", 30);
   checkinHours = prefs.getUChar("chk", 6);
   testMinutes = prefs.getUShort("tmin", DOSE_TEST_MINUTES);
+  skipMonths = prefs.getUShort("skipm", 0) & 0x0FFF;
   cfgSsid = prefs.getString("ssid", ""); cfgPass = prefs.getString("pass", "");
   cfgKey = prefs.getString("key", "");   cfgDb = prefs.getString("db", "");
   cfgTok = prefs.getString("tok", "");   cfgUid = prefs.getString("uid", "");
@@ -173,13 +176,26 @@ uint32_t nowUnix() { return rtcOk ? rtc.now().unixtime() : 0; }
 
 uint32_t intervalSecs() { return testMinutes > 0 ? 60UL * testMinutes : 86400UL * intervalDays; }
 
+// A drop that falls in a skipped month moves to the 1st of the next allowed month, 15:00 UTC (9-10 AM Central).
+uint32_t skipAdjust(uint32_t t) {
+  if (!skipMonths || skipMonths == 0x0FFF || t < TIME_MIN) return t;
+  for (int i = 0; i < 12; i++) {
+    DateTime d(t);
+    if (!(skipMonths & (1 << (d.month() - 1)))) return t;
+    int y = d.year(), m = d.month() + 1; if (m > 12) { m = 1; y++; }
+    t = DateTime(y, m, 1, 15, 0, 0).unixtime();
+  }
+  return t;
+}
+
 void scheduleNext(bool afterDrop) {
   uint32_t n = nowUnix();
   if (n < TIME_MIN) return;                 // no valid time yet: wait for the internet clock
   uint32_t interval = intervalSecs();
-  bool valid = nextDue >= TIME_MIN && nextDue <= n + interval + 86400UL;
+  bool valid = nextDue >= TIME_MIN && nextDue <= skipAdjust(n + interval) + 86400UL;
   if (afterDrop || !valid) nextDue = n + interval;
   else if (nextDue <= n + 60) nextDue = n + 120;   // came due while off or the batteries were out
+  nextDue = skipAdjust(nextDue);
   saveState();
 }
 
@@ -190,6 +206,7 @@ void rescheduleForInterval() {
   uint32_t base = lastDrop >= TIME_MIN ? lastDrop : n;
   nextDue = base + intervalSecs();
   if (nextDue <= n + 60) nextDue = n + 120;
+  nextDue = skipAdjust(nextDue);
   saveState();
 }
 
@@ -374,7 +391,7 @@ bool reportState() {
   d["next_due"] = nextDue;
   d["last_drop"] = lastDrop;
   d["device_time"] = nowUnix();
-  d["interval_days"] = intervalDays; d["test_minutes"] = testMinutes;
+  d["interval_days"] = intervalDays; d["test_minutes"] = testMinutes; d["skip_months"] = skipMonths;
   d["checkin_hours"] = checkinHours;
   d["fw"] = FW_VERSION;
   d["rssi"] = WiFi.RSSI();
@@ -456,7 +473,7 @@ String infoJson() {
   d["clock"] = nowUnix() < TIME_MIN ? "unset" : clockEstimated ? "estimated" : "ok";
   d["on"] = powered ? true : false; d["status"] = statusText();
   d["next_due"] = nextDue; d["last_drop"] = lastDrop; d["device_time"] = nowUnix();
-  d["interval_days"] = intervalDays; d["checkin_hours"] = checkinHours; d["test_minutes"] = testMinutes;
+  d["interval_days"] = intervalDays; d["checkin_hours"] = checkinHours; d["test_minutes"] = testMinutes; d["skip_months"] = skipMonths;
   String s; serializeJson(d, s); return s;
 }
 void pushInfo() { if (!infoChar) return; infoChar->setValue(infoJson().c_str()); if (bleConnected) infoChar->notify(); }
@@ -545,6 +562,10 @@ bool handleBle(const String &m, bool &wifiKeep) {
     int v = m.substring(8).toInt();
     if (v == 0 || (v >= 2 && v <= 1440)) { testMinutes = v; prefs.putUShort("tmin", testMinutes); rescheduleForInterval(); }
     pushInfo(); return true;
+  }
+  if (m.startsWith("skipmonths=")) {        // months with no drops: bit mask, bit 0 = January
+    skipMonths = m.substring(11).toInt() & 0x0FFF; prefs.putUShort("skipm", skipMonths);
+    rescheduleForInterval(); pushInfo(); return true;
   }
   if (m.startsWith("refill=")) { refilled(m.substring(7).toInt()); pushInfo(); return true; }
   if (m == "forget") {                       // wipe Wi-Fi + account (doses and schedule are kept)
