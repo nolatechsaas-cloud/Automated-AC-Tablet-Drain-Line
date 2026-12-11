@@ -114,6 +114,8 @@ bool clockEstimated = false;                // clock restored from flash after a
 int8_t phase = 0;
 long posSteps = 0;
 
+// Test mode (set from the app, Settings > Test mode): one drop every N minutes instead of every N days. 0 = off.
+uint16_t testMinutes = 0;
 void loadState() {
   prefs.begin("disp", false);
   dosesGiven = prefs.getUChar("doses", 0);
@@ -169,8 +171,6 @@ void rtcOn()  { pinMode(PIN_RTC_PWR, OUTPUT); digitalWrite(PIN_RTC_PWR, HIGH); d
 void rtcOff() { Wire.end(); digitalWrite(PIN_RTC_PWR, LOW); }
 uint32_t nowUnix() { return rtcOk ? rtc.now().unixtime() : 0; }
 
-// Test mode (set from the app, Settings > Test mode): one drop every N minutes instead of every N days. 0 = off.
-uint16_t testMinutes = 0;
 uint32_t intervalSecs() { return testMinutes > 0 ? 60UL * testMinutes : 86400UL * intervalDays; }
 
 void scheduleNext(bool afterDrop) {
