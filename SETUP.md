@@ -89,7 +89,7 @@ Batteries **out** first (board limit: never USB and AAs together). Lower the bot
 3. Flash Address `0x0`, choose that .bin file, **Program**. When it's done, unplug USB.
 4. If Connect can't find the board: unplug, hold the board's **BOOT** button, plug USB in, release, try again.
 
-**Arduino IDE instead**: install "esp32 by Espressif" (Boards Manager) and the libraries **RTClib** and
+**Arduino IDE instead**: install "esp32 by Espressif" **version 3.x, not 4.x** (Boards Manager) and the libraries **RTClib** and
 **ArduinoJson** (Library Manager). Board **ESP32C3 Dev Module**, **USB CDC On Boot: Enabled**,
 **Partition Scheme: Huge APP (3MB No OTA/1MB SPIFFS)**. Open `firmware/tablet_dispenser_app/tablet_dispenser_app.ino`, Upload.
 
