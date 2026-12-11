@@ -190,6 +190,9 @@ void moveTo(long target) { while (posSteps != target) stepOnce(target > posSteps
 // search backward up to maxSteps for the home window, then centre in it; posSteps = 0 there
 bool homeBackward(long maxSteps) {
   long i = 0;
+  // already inside the window (normal when parked): step forward out of it first, so the backward pass below measures
+  // the WHOLE window and centres properly (half a window forward, ~9 deg, keeps slot 1 off the drop slot)
+  for (long f = 0; atHome(); f++) { if (f > WIN_MAX) return false; stepOnce(1); }
   if (!atHome()) {
     while (!atHome()) { if (++i > maxSteps) return false; stepOnce(-1); }
   }
