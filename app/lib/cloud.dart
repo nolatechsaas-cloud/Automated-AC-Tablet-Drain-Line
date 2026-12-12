@@ -53,6 +53,10 @@ class Device {
   static const _curve = <List<double>>[
     [6.0, 100], [5.8, 90], [5.6, 80], [5.4, 65], [5.2, 45], [5.0, 20], [4.8, 10], [4.4, 0],
   ];
+  /// Board rev 2 on USB power: battery % means nothing then.
+  bool get onUsb => state['usb'] == true;
+  String get batteryText => onUsb ? 'USB power' : '$batteryPct%';
+  String get batteryDetail => onUsb ? 'USB power' : '$batteryPct%  (${batteryV.toStringAsFixed(2)} V)';
   int get batteryPct {
     final v = batteryV;
     if (v >= _curve.first[0]) return 100;

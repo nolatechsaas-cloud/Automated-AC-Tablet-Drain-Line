@@ -421,7 +421,7 @@ class _BleDeviceScreenState extends State<BleDeviceScreen> {
                 ListTile(
                   leading: const Icon(Icons.battery_std),
                   title: const Text('Battery'),
-                  trailing: Text('${d.batteryPct}%  (${d.batteryV.toStringAsFixed(2)} V)'),
+                  trailing: Text(d.batteryDetail),
                 ),
               ],
             ),

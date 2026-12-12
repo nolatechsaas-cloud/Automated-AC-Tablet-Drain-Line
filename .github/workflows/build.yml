@@ -81,6 +81,13 @@ jobs:
             cp out_$N/tablet_dispenser_app.ino.merged.bin dispenser_firmware_${N}slot_full.bin
             cp out_$N/tablet_dispenser_app.ino.bin dispenser_firmware_${N}slot_app_only.bin
           done
+          # Board rev 2 (USB power sense on GPIO21: stays awake on Wi-Fi when USB is in)
+          for N in 7 9; do
+            arduino-cli compile --fqbn "$FQBN" --warnings default \
+              --build-property "compiler.cpp.extra_flags=-DCAROUSEL_SLOTS=$N -DBOARD_REV=2" \
+              --build-path "build_r2_$N" --export-binaries --output-dir "out_r2_$N" firmware/tablet_dispenser_app
+            cp out_r2_$N/tablet_dispenser_app.ino.merged.bin dispenser_firmware_${N}slot_rev2_full.bin
+          done
           # Test build: 7 slots, one drop every 10 minutes (bench testing only, not for real use)
           arduino-cli compile --fqbn "$FQBN" --warnings default \
             --build-property "compiler.cpp.extra_flags=-DCAROUSEL_SLOTS=7 -DDOSE_TEST_MINUTES=10" \

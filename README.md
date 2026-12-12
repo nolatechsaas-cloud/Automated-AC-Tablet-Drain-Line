@@ -54,6 +54,8 @@ What happens depends on when you let go.
 | Hold 10 s (light flickers), let go | **Factory reset**: wipes Wi-Fi, account, name, mode, tablet count and dose schedule. Stays on; set it up again in the app (delete the old entry there first). | 10 fast blinks, then 2 |
 | Short press while Bluetooth is on | Ends Bluetooth early | stops |
 
+**USB power (board rev 2 only, flash the `_rev2_` .bin):** with USB plugged in it stays awake; if Wi-Fi + account is set up it stays online and syncs every 30 s, so you can control it and get alerts from anywhere. The app shows "USB power" instead of battery %. Unplug and it goes back to battery mode (deep sleep, Bluetooth only after the 5 s hold). Plugging USB in while on batteries is noticed at the next wake-up (or press the button).
+
 **No drops in some months** (e.g. winter, AC off): Settings > "Don't drop in these months". A drop that falls in one moves to the 1st of the next allowed month.
 
 **Test mode** (testing only): in the app, open the dispenser > Settings > Test mode, and set "drop every N minutes". Turn it off when you're done.

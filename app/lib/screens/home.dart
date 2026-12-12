@@ -209,7 +209,7 @@ class _DeviceCard extends StatelessWidget {
                     child: _Stat(icon: Icons.medication_outlined, label: 'Tablets', value: '${d.left} / ${d.slots}'),
                   ),
                   Expanded(
-                    child: _Stat(icon: Icons.battery_std, label: 'Battery', value: '${d.batteryPct}%'),
+                    child: _Stat(icon: d.onUsb ? Icons.power : Icons.battery_std, label: 'Power', value: d.batteryText),
                   ),
                   Expanded(
                     child: _Stat(icon: Icons.event, label: 'Next dose', value: inDays(d.nextDue)),

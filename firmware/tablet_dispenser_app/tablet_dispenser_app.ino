@@ -58,7 +58,7 @@
 #include <esp_bt.h>
 #include "soc/rtc_cntl_reg.h"
 
-#define FW_VERSION "app-1.8.0"
+#define FW_VERSION "app-1.9.0"
 
 // ---------------- settings ----------------
 #ifndef DOSE_TEST_MINUTES
@@ -91,6 +91,20 @@ const uint8_t PIN_BATT = 3;                 // 1M / 330k divider
 const uint8_t PIN_AIN1 = 4, PIN_BIN1 = 5, PIN_AIN2 = 6, PIN_BIN2 = 7;   // ULN2003 IN1..IN4
 const uint8_t PIN_LED = 10;
 const uint8_t PIN_RTC_PWR = 20;
+// Board rev 2 (2026-12-12): USB_SENSE on GPIO21 (100k/100k from VBUS: HIGH when USB power is in, any charger).
+// Rev 1 boards have nothing there, so it's only read when BOARD_REV >= 2 (CI builds both).
+#ifndef BOARD_REV
+#define BOARD_REV 1
+#endif
+const uint8_t PIN_USB_SENSE = 21;
+bool usbPowered() {
+#if BOARD_REV >= 2
+  pinMode(PIN_USB_SENSE, INPUT);
+  return digitalRead(PIN_USB_SENSE) == HIGH;
+#else
+  return false;
+#endif
+}
 
 // ---------------- BLE (must match the app: lib/ble.dart) ----------------
 #define BLE_SERVICE "6e1a0001-7d3c-4f5b-9a20-d15c0ffee001"
@@ -375,7 +389,7 @@ String statusText() {
   if (!powered) return "Off";
   if (fault) return "Jam";
   if (dosesGiven >= SLOTS) return "Empty";
-  if (batteryVolts() < LOW_BATT_V) return "Low battery";
+  if (!usbPowered() && batteryVolts() < LOW_BATT_V) return "Low battery";   // on USB (rev 2) VBAT reads ~4.6 V: not a low battery
   return "OK";
 }
 
@@ -392,6 +406,7 @@ bool reportState() {
   d["last_drop"] = lastDrop;
   d["device_time"] = nowUnix();
   d["interval_days"] = intervalDays; d["test_minutes"] = testMinutes; d["skip_months"] = skipMonths;
+  d["usb"] = usbPowered();
   d["checkin_hours"] = checkinHours;
   d["fw"] = FW_VERSION;
   d["rssi"] = WiFi.RSSI();
@@ -473,7 +488,7 @@ String infoJson() {
   d["clock"] = nowUnix() < TIME_MIN ? "unset" : clockEstimated ? "estimated" : "ok";
   d["on"] = powered ? true : false; d["status"] = statusText();
   d["next_due"] = nextDue; d["last_drop"] = lastDrop; d["device_time"] = nowUnix();
-  d["interval_days"] = intervalDays; d["checkin_hours"] = checkinHours; d["test_minutes"] = testMinutes; d["skip_months"] = skipMonths;
+  d["interval_days"] = intervalDays; d["checkin_hours"] = checkinHours; d["test_minutes"] = testMinutes; d["skip_months"] = skipMonths; d["usb"] = usbPowered();
   String s; serializeJson(d, s); return s;
 }
 void pushInfo() { if (!infoChar) return; infoChar->setValue(infoJson().c_str()); if (bleConnected) infoChar->notify(); }
@@ -714,6 +729,41 @@ void powerOff() {
   goSleep(0);
 }
 
+// ---------------- USB power mode (board rev 2) ----------------
+// On USB power: stay awake. With Wi-Fi set up, stay connected and sync every 30 s (live control and alerts
+// from anywhere). Doses still drop on schedule. The button works as usual (5 s = Bluetooth, 10 s = reset).
+// Unplug USB -> back to battery behaviour (deep sleep). A plug-in on batteries is noticed at the next wake
+// (GPIO21 can't wake the C3 from deep sleep).
+const uint32_t USB_SYNC_MS = 30000;
+void factoryReset();
+void usbMode() {
+  Serial.println("[usb] USB power: staying awake");
+  crumb("usb");
+  if (!powered) { powered = 1; saveState(); }
+  blink(2, 100, 100);
+  if (rtcOk) { rtc.disable32K(); rtc.writeSqwPinMode(DS3231_OFF); }
+  scheduleNext(false);
+  uint32_t lastSync = 0, gone = 0;
+  for (;;) {
+    if (cloudReady() && (lastSync == 0 || millis() - lastSync > USB_SYNC_MS)) {
+      cloudSync(true); lastSync = millis();
+    }
+    if (doseIfDue() && cloudReady()) cloudSync(true);
+    if (digitalRead(PIN_BUTTON) == LOW) {
+      uint32_t p = pressLength();
+      if (p >= RESET_HOLD_MS) factoryReset();
+      else if (p >= BT_HOLD_MS) { wifiDown(); pairingMode(); lastSync = 0; }
+      else blink(2, 60, 150);
+    }
+    if (!usbPowered()) { if (!gone) gone = millis(); else if (millis() - gone > 2000) break; }
+    else gone = 0;
+    delay(50);
+  }
+  Serial.println("[usb] USB unplugged: back to battery mode");
+  if (cloudReady()) cloudSync(false); else wifiDown();
+  sleepUntilNext();
+}
+
 void setup() {
   setCpuFrequencyMhz(80);                    // 80 MHz is plenty and draws less (helps the 3.3 V rail when the radio is on)
   Serial.begin(115200);                      // USB log (only when USB is plugged in): helps when something doesn't work
@@ -748,6 +798,7 @@ void setup() {
   uint32_t u0 = millis();
   while (!HWCDC::isPlugged() && millis() - u0 < 600) delay(10);
   if (HWCDC::isPlugged()) benchMode(why, lastLog);
+  if (usbPowered()) usbMode();               // never returns (sleeps when unplugged)
 
   if (why == ESP_SLEEP_WAKEUP_GPIO) {
     uint32_t p = pressLength();
